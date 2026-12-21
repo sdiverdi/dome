@@ -29,9 +29,24 @@ anthropic.apiKey=sk-ant-...
 # Optional: the Claude model. Defaults to claude-opus-5-5.
 # claude-haiku-5-5 is much cheaper and passes the phrase tests.
 claude.model=claude-haiku-5-5
+
+# Signing key. Every build is signed with it, so a build from any computer installs as an
+# update instead of needing an uninstall (which deletes the app's data). keystore/ is not in
+# git: back up the .jks file and its password somewhere safe. Without these lines, builds use
+# the machine's debug key.
+dome.storeFile=keystore/dome.jks
+dome.storePassword=...
+dome.keyAlias=dome
+dome.keyPassword=...
 ```
 
-The key is compiled into the app. Anyone with the installed APK could extract it, so only install builds on your own devices, and set a monthly spending limit on the key's workspace in the Claude Console.
+To make a new key (only if you have no backup of the old one; the phone will then need an uninstall):
+
+```sh
+keytool -genkeypair -keystore keystore/dome.jks -storetype PKCS12 -alias dome -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=DoMe"
+```
+
+The API key is compiled into the app. Anyone with the installed APK could extract it, so only install builds on your own devices, and set a monthly spending limit on the key's workspace in the Claude Console.
 
 ### Build and install
 

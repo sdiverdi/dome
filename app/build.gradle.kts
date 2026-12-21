@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-/** Machine-local settings, never committed: sdk.dir, anthropic.apiKey, claude.model. */
+/** Machine-local settings, never committed: sdk.dir, anthropic.apiKey, claude.model, dome.* signing. */
 val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
@@ -32,8 +32,24 @@ android {
         buildConfigField("String", "CLAUDE_MODEL", "\"${localProps.getProperty("claude.model", "claude-opus-5-5")}\"")
     }
 
+    // Every build is signed with DoMe's own key, so a build from any computer installs as an update.
+    // Without the dome.* settings it falls back to the machine's debug key.
+    val signingFile = localProps.getProperty("dome.storeFile")?.let { rootProject.file(it) }?.takeIf { it.exists() }
+    val domeSigning = signingFile?.let { file ->
+        signingConfigs.create("dome") {
+            storeFile = file
+            storePassword = localProps.getProperty("dome.storePassword")
+            keyAlias = localProps.getProperty("dome.keyAlias")
+            keyPassword = localProps.getProperty("dome.keyPassword")
+        }
+    }
+
     buildTypes {
+        debug {
+            if (domeSigning != null) signingConfig = domeSigning
+        }
         release {
+            if (domeSigning != null) signingConfig = domeSigning
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
