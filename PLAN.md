@@ -139,7 +139,7 @@ system: AlarmScheduler, NotificationReceiver, BootReceiver, QS TileService, widg
 3. **Claude interpreter:** the action schema, validation, the confirmation line with Undo, and the phrase test set (about 50 phrases).
 4. **Calendar:** read the Google calendar and merge it into the timeline and busy time.
 5. **Planner + "what next":** ✅ Planner and Next up tab, with unit tests for ordering and gap fitting. Remaining: include calendar events once milestone 4 is done.
-6. **Notifications:** event reminders, task nudges, notification buttons, and rescheduling after reboot and changes.
+6. **Notifications:** ✅ Events notify 10 min before they start; tasks at their latest start (due minus estimate, or 15 min). Undated tasks never notify. Buttons: Done (tasks) and Snooze 10 min. One exact alarm (`USE_EXACT_ALARM`) is kept armed for the next reminder and re-armed on every item change, boot and app update; each reminder is posted once (tracked by item and time), reminders more than an hour stale are skipped, and notifications for finished items are cleared.
 7. **Voice + quick capture:** mic, Quick Settings tile, app shortcut, widget, share target.
 8. **Polish:** offline queue behaviour, empty states, icon, release APK.
 

@@ -9,6 +9,7 @@ import com.sdiverdi.dome.ai.ClaudeInterpreter
 import com.sdiverdi.dome.domain.CommandInterpreter
 import com.sdiverdi.dome.domain.CommandProcessor
 import com.sdiverdi.dome.domain.QuickInterpreter
+import com.sdiverdi.dome.notify.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,7 +45,12 @@ class AppContainer(context: Context) {
 
     val commandProcessor = CommandProcessor(commandDao, itemDao, interpreter, clock)
 
+    val reminders = ReminderScheduler(context, itemDao, clock)
+
     init {
+        // Any change to the items re-arms reminders (and clears notifications for finished items).
+        appScope.launch { itemDao.observeOpen().collect { reminders.check() } }
+
         // Commands typed while offline are interpreted as soon as a network is back.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
