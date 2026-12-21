@@ -33,7 +33,7 @@ class PlannerTest {
     }
 
     @Test fun overdueComesFirst() {
-        val r = Planner.nextUp(listOf(task("later", at(21, 9)), task("late", at(19, 17))), now)
+        val r = Planner.nextUp(listOf(task("later", at(20, 15)), task("late", at(19, 17))), now)
         assertEquals("late", r.suggestion?.title)
         assertTrue(r.reason, r.reason.startsWith("Overdue"))
         assertEquals(listOf("later"), r.then.map { it.title })
@@ -86,10 +86,29 @@ class PlannerTest {
         )
         val r = Planner.nextUp(items, now)
         assertEquals("dated", r.suggestion?.title)
-        assertEquals(listOf("old idea", "new idea"), r.then.map { it.title })
+        assertEquals(emptyList<String>(), r.then.map { it.title })
         val anytimeOnly = Planner.nextUp(items.filter { it.dueAt == null }, now)
         assertEquals("old idea", anytimeOnly.suggestion?.title)
         assertTrue(anytimeOnly.reason, anytimeOnly.reason.contains("Anytime"))
+    }
+
+    @Test fun onlyNext12HoursAreListed() {
+        val items = listOf(
+            task("first", at(20, 11)),
+            task("tonight", at(20, 21, 59)),
+            task("tomorrow", at(21, 9)),
+            task("someday", null),
+            event("soon", at(20, 20), at(20, 21)),
+        )
+        val r = Planner.nextUp(items, now)
+        assertEquals("first", r.suggestion?.title)
+        assertEquals(listOf("tonight"), r.then.map { it.title })
+        assertEquals("soon", r.nextEvent?.title)
+
+        val farEvent = Planner.nextUp(listOf(event("far", at(21, 9), at(21, 10)), task("t", at(25, 9))), now)
+        assertNull(farEvent.nextEvent)
+        assertEquals("t", farEvent.suggestion?.title)
+        assertTrue(farEvent.reason, !farEvent.reason.contains("far"))
     }
 
     @Test fun snoozedTasksAreSkipped() {

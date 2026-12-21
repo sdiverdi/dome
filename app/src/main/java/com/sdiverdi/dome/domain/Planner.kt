@@ -13,9 +13,9 @@ data class NextUp(
     val suggestion: Item? = null,
     /** Why [suggestion] was picked, e.g. "Overdue since Thu 5 PM". */
     val reason: String = "",
-    /** The next event that starts after now, if any. */
+    /** The next event, if it starts within [Planner.HORIZON]. */
     val nextEvent: Item? = null,
-    /** The tasks that would follow [suggestion], in order. */
+    /** The tasks that would follow [suggestion], in order, limited to those due within [Planner.HORIZON]. */
     val then: List<Item> = emptyList(),
 )
 
@@ -29,9 +29,12 @@ data class NextUp(
  * - The first task whose estimate fits in the free time before the next event wins.
  *   If none fits, the most urgent task is suggested anyway.
  * - Snoozed tasks are skipped until their snooze ends.
+ * - Only things within [HORIZON] are listed (the next event and the "then" list).
+ *   The suggestion itself can be further out, so there is always something to do.
  */
 object Planner {
     const val DEFAULT_ESTIMATE_MIN = 15
+    val HORIZON: Duration = Duration.ofHours(12)
 
     fun nextUp(items: List<Item>, now: ZonedDateTime): NextUp {
         val nowI = now.toInstant()
@@ -51,7 +54,10 @@ object Planner {
         val ordered = tasks.filter { it.dueAt != null }.sortedWith(compareBy({ latestStart(it) }, { it.dueAt })) +
             tasks.filter { it.dueAt == null }.sortedBy { it.createdAt }
 
-        if (ordered.isEmpty()) return NextUp(current = current, nextEvent = nextEvent)
+        val horizonEnd = nowI.plus(HORIZON)
+        val nextEventSoon = nextEvent?.takeIf { it.startAt!!.isBefore(horizonEnd) }
+
+        if (ordered.isEmpty()) return NextUp(current = current, nextEvent = nextEventSoon)
 
         val freeMin = freeUntil?.let { Duration.between(freeFrom, it).toMinutes() }
         val pick = ordered.firstOrNull { freeMin == null || estimate(it) <= freeMin } ?: ordered.first()
@@ -60,9 +66,9 @@ object Planner {
         return NextUp(
             current = current,
             suggestion = pick,
-            reason = reason(pick, now, fits, freeMin, nextEvent),
-            nextEvent = nextEvent,
-            then = (ordered - pick).take(3),
+            reason = reason(pick, now, fits, freeMin, nextEventSoon),
+            nextEvent = nextEventSoon,
+            then = (ordered - pick).filter { it.dueAt != null && it.dueAt.isBefore(horizonEnd) },
         )
     }
 

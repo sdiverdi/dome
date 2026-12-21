@@ -104,7 +104,8 @@ The first tab, and the one shown when the app opens. It shows:
 - **Now:** an event in progress, if any.
 - **Next up:** a card with the planner's pick and the reason for it ("Overdue since Thu 5 PM", "Due today 5 PM. Start by 1 PM to finish in time", "fits in the 30m before Standup"), plus **Done** and **Not now** buttons. **Not now** hides the item from Next up for an hour; it stays in To do.
 - **Next event:** the next event and when it starts.
-- **Then:** the following three picks.
+- **Then:** the following picks that are due within the next 12 hours, in planner order. Overdue items count; Anytime items don't.
+- The **Next event** line also only appears if the event starts within 12 hours. The Next up card itself can be further out, so there is always a suggestion.
 
 ## Planner and notifications (deterministic code, not the AI model)
 
