@@ -1,0 +1,129 @@
+# DoMe — Requirements & Plan
+
+App name **DoMe**, package `com.sdiverdi.dome`.
+
+A personal Android app on a Moto G 2025 that keeps work and personal todos in one place. **One text input is the whole interface:** you type or say what you want, and the app works out whether to add, edit, complete or answer a question. It tells you what to do next and notifies you when it's time.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Platform | Android only. Kotlin + Jetpack Compose (Material 3). Min SDK 26, compile SDK 36.1, AGP 9.1.1, Gradle 9.3.1 |
+| Dependency wiring | Passed by hand through one `AppContainer`, without Hilt (small app; one less code generator) |
+| Audience | Just me, sideloaded |
+| Capture | Only on the phone, typed or dictated |
+| Storage | Room (SQLite) on the phone. No cloud sync |
+| Interpreting text | Claude API (cloud) behind a swappable interface. Default model `claude-opus-5-5` at low effort; `claude-haiku-5-5` is a setting for lower cost |
+| Calendar | Reads the personal Google calendar already synced to the phone, through Android's built-in calendar access. No Google sign-in; it never writes to the calendar |
+| Work calendar | Not accessible. Work meetings are typed or dictated in as events |
+| Overdue items | Stay in place, marked overdue, until I deal with them. No automatic nagging to reschedule |
+
+## Interaction model
+
+### The input
+- The app opens straight to the input with the keyboard up, plus a mic button that uses Android speech recognition.
+- Every line I enter is a **command**, and the interpreter decides what kind:
+  - **Add:** "dentist thu 3–4pm", "send Q3 numbers to Dana by Fri noon, ~1h"
+  - **Edit:** "push the dentist to 4", "Q3 numbers is more like 2 hours"
+  - **Complete or delete:** "done with Q3 numbers", "cancel the dentist"
+  - **Ask:** "what's next?", "what's left today?", "am I free at 2?"
+- **Confirm, don't ask.** The result is shown as one line, such as *"Added: Send Q3 numbers · due Fri 12:00 · ~1h · Work"*, with **Undo**. Mistakes are fixed by typing another command. There are no forms or pickers.
+- **Defaults when information is missing.** No date means today. No time means 17:00, or end of the day if that time has already passed. Every default is shown in the confirmation line.
+- **Ambiguity.** If an edit could match more than one item, the app shows the candidates as chips and I tap one. That is the only time it asks a question.
+- **Capture is never lost.** The raw text is saved to the database first. It is then interpreted, retried later when offline, and shown as a "pending" item until it has been processed.
+
+### Quick capture entry points
+- A Quick Settings tile and an app shortcut (long-press the icon) that open the input with the mic ready.
+- A home screen widget containing just an input bar.
+- Share text from any app into the todo app.
+
+### The timeline (seeing everything)
+- Shown above the input bar, which sits at the bottom of the screen just above the keyboard: **Overdue** → **Now/Next** → **Today** → **Tomorrow** → **Later**.
+- Mixes tasks, my events, and Google Calendar events (shown as read-only and visually distinct).
+- Tap an item to mark it done, or long-press to delete. Nothing else in the timeline is editable directly.
+- A filter for All / Work / Personal.
+
+## Data model
+
+```kotlin
+enum class Kind { TASK, EVENT }
+enum class Area { WORK, PERSONAL }
+
+@Entity
+data class Item(
+    @PrimaryKey val id: String,   // UUID
+    val kind: Kind,
+    val title: String,
+    val area: Area,               // inferred by the interpreter
+    val dueAt: Instant?,          // TASK: deadline (required)
+    val estimateMin: Int?,        // TASK: optional
+    val startAt: Instant?,        // EVENT: required
+    val endAt: Instant?,          // EVENT: required
+    val doneAt: Instant?,
+    val snoozedUntil: Instant?,
+    val sourceText: String,       // the original command, for debugging and undo
+    val createdAt: Instant,
+    val updatedAt: Instant,
+)
+
+@Entity
+data class Command(               // the inbox of raw input
+    @PrimaryKey val id: String,
+    val text: String,
+    val createdAt: Instant,
+    val status: Status,           // PENDING, APPLIED, FAILED, ANSWERED
+    val resultJson: String?,      // the action the interpreter returned
+)
+```
+
+## Interpreter
+
+- An interface `CommandInterpreter.interpret(text, now, timezone, openItems, calendarEvents) → Action`. A different implementation (for example an on-device model) can replace it later.
+- **The Claude implementation** makes one Messages API call that returns structured JSON. The prompt includes:
+  - the current date, time and timezone
+  - a short list of open items (id, title, time) so edits can refer to existing items
+  - today's and tomorrow's calendar events, so questions can be answered
+- **Action schema:** `add_task`, `add_event`, `update_item`, `complete_item`, `delete_item`, `answer`, `clarify(candidates)`.
+- **Code checks every result before applying it:**
+  - an event must end after it starts
+  - an `id` must exist in the list
+  - dates must be in a sensible range
+- **API key** is entered once in settings and stored encrypted on the device. This is fine because the app is personal and sideloaded.
+- **Phrase test set:** a file of real phrases paired with the expected action. It runs against the interpreter, catches regressions when the prompt changes, and can measure any on-device model later.
+
+## Planner and notifications (deterministic code, not the AI model)
+
+- **Busy time** = my events plus Google Calendar events.
+- **Task ordering:** by latest start (`dueAt − estimate`, default estimate 15 min), then by due time.
+- **"What next"** = the first task that fits the free time before the next busy block. If nothing fits, it says so and names the next event. The answer's wording comes from the model; the choice comes from this code.
+- **Notifications:**
+  - **Event:** 10 min before it starts (configurable).
+  - **Task nudge:** at the start of a free gap when the task is the top pick, and no later than its latest start. **Done** / **Snooze 30m** / **Not now** buttons. Only one task nudge is active at a time.
+  - Exact alarms (`setExactAndAllowWhileIdle`) are rescheduled after any change, after a reboot, and after a calendar change (`ContentObserver`).
+
+## Architecture
+
+```
+ui (Compose: InputBar, Timeline, Settings) ── ViewModels (StateFlow)
+domain: CommandProcessor, Planner, NotificationPolicy
+data:   ItemRepository (Room), CommandInbox (Room), CalendarRepository (CalendarContract)
+ai:     CommandInterpreter ← ClaudeInterpreter (Anthropic Java SDK; confirm it works on Android, otherwise use plain HTTP)
+system: AlarmScheduler, NotificationReceiver, BootReceiver, QS TileService, widget (Glance), share target
+```
+
+**Permissions:** `INTERNET`, `RECORD_AUDIO`, `READ_CALENDAR`, `POST_NOTIFICATIONS`, `USE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`.
+
+## Milestones
+
+1. **Scaffold** ✅ Gradle project, Compose, Room (`Item` and `Command` tables), input bar that saves raw commands to the inbox. Remaining: run it on the Moto G.
+2. **Input + inbox + timeline:** raw commands are saved and shown, and items can be added manually with a temporary "title @ time" parser so the UI can be developed before the AI is wired in.
+3. **Claude interpreter:** the action schema, validation, the confirmation line with Undo, and the phrase test set (about 50 phrases).
+4. **Calendar:** read the Google calendar and merge it into the timeline and busy time.
+5. **Planner + "what next":** unit tests for ordering and gap fitting.
+6. **Notifications:** event reminders, task nudges, notification buttons, and rescheduling after reboot and changes.
+7. **Voice + quick capture:** mic, Quick Settings tile, app shortcut, widget, share target.
+8. **Polish:** offline queue behaviour, empty states, icon, release APK.
+
+## Open items
+- A Claude Console account for API access (`ant auth login` or an API key; the app needs a key stored on the device).
+- Collect 20–30 phrases I would really say, to seed the phrase test set.

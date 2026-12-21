@@ -1,0 +1,41 @@
+package com.sdiverdi.dome.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ItemDao {
+    @Query("SELECT * FROM items WHERE doneAt IS NULL")
+    fun observeOpen(): Flow<List<Item>>
+
+    @Query("SELECT * FROM items WHERE doneAt IS NULL")
+    suspend fun getOpen(): List<Item>
+
+    @Query("SELECT * FROM items WHERE id = :id")
+    suspend fun get(id: String): Item?
+
+    @Upsert
+    suspend fun upsert(item: Item)
+
+    @Query("DELETE FROM items WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface CommandDao {
+    @Query("SELECT * FROM commands ORDER BY createdAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 50): Flow<List<Command>>
+
+    @Query("SELECT * FROM commands WHERE status = 'PENDING' ORDER BY createdAt")
+    suspend fun getPending(): List<Command>
+
+    @Insert
+    suspend fun insert(command: Command)
+
+    @Update
+    suspend fun update(command: Command)
+}
