@@ -116,7 +116,7 @@ system: AlarmScheduler, NotificationReceiver, BootReceiver, QS TileService, widg
 ## Milestones
 
 1. **Scaffold** ✅ Gradle project, Compose, Room (`Item` and `Command` tables), input bar that saves raw commands to the inbox. Remaining: run it on the Moto G.
-2. **Input + inbox + timeline:** raw commands are saved and shown, and items can be added manually with a temporary "title @ time" parser so the UI can be developed before the AI is wired in.
+2. **Input + inbox + timeline** ✅ Timeline (Overdue/Now/Today/Tomorrow/Later, Work/Personal filter), tap to complete, long-press to delete, Undo on every change, and a temporary parser `title @ day time ~estimate #work`. Leftover pending commands are processed on launch; anything not understood is listed and can be edited.
 3. **Claude interpreter:** the action schema, validation, the confirmation line with Undo, and the phrase test set (about 50 phrases).
 4. **Calendar:** read the Google calendar and merge it into the timeline and busy time.
 5. **Planner + "what next":** unit tests for ordering and gap fitting.

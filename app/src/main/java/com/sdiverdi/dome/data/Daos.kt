@@ -33,6 +33,13 @@ interface CommandDao {
     @Query("SELECT * FROM commands WHERE status = 'PENDING' ORDER BY createdAt")
     suspend fun getPending(): List<Command>
 
+    /** Commands that still need attention: not yet processed, or not understood. */
+    @Query("SELECT * FROM commands WHERE status IN ('PENDING', 'FAILED') ORDER BY createdAt")
+    fun observeUnresolved(): Flow<List<Command>>
+
+    @Query("DELETE FROM commands WHERE id = :id")
+    suspend fun delete(id: String)
+
     @Insert
     suspend fun insert(command: Command)
 

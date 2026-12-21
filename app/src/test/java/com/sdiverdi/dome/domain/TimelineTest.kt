@@ -1,0 +1,59 @@
+package com.sdiverdi.dome.domain
+
+import com.sdiverdi.dome.data.Area
+import com.sdiverdi.dome.data.Item
+import com.sdiverdi.dome.data.Kind
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class TimelineTest {
+    private val zone = ZoneId.of("America/Los_Angeles")
+    private val now = ZonedDateTime.of(2026, 12, 20, 10, 0, 0, 0, zone)
+
+    private fun at(day: Int, hour: Int) = ZonedDateTime.of(2026, 12, day, hour, 0, 0, 0, zone).toInstant()
+
+    private fun task(title: String, due: java.time.Instant, area: Area = Area.PERSONAL) = Item(
+        kind = Kind.TASK, title = title, area = area, dueAt = due,
+        sourceText = title, createdAt = now.toInstant(), updatedAt = now.toInstant(),
+    )
+
+    private fun event(title: String, start: java.time.Instant, end: java.time.Instant) = Item(
+        kind = Kind.EVENT, title = title, area = Area.PERSONAL, startAt = start, endAt = end,
+        sourceText = title, createdAt = now.toInstant(), updatedAt = now.toInstant(),
+    )
+
+    @Test fun groupsAndSorts() {
+        val items = listOf(
+            task("later", at(25, 9)),
+            task("today late", at(20, 17)),
+            task("overdue", at(19, 17)),
+            event("meeting now", at(20, 9), at(20, 11)),
+            event("finished", at(20, 8), at(20, 9)),
+            task("today early", at(20, 12)),
+            task("tomorrow", at(21, 9)),
+        )
+        val timeline = buildTimeline(items, now).associate { s -> s.section to s.items.map { it.title } }
+        assertEquals(
+            mapOf(
+                Section.OVERDUE to listOf("overdue"),
+                Section.NOW to listOf("meeting now"),
+                Section.TODAY to listOf("today early", "today late"),
+                Section.TOMORROW to listOf("tomorrow"),
+                Section.LATER to listOf("later"),
+            ),
+            timeline,
+        )
+    }
+
+    @Test fun filtersByArea() {
+        val items = listOf(task("w", at(20, 12), Area.WORK), task("p", at(20, 12)))
+        assertEquals(listOf("w"), buildTimeline(items, now, Area.WORK).flatMap { s -> s.items.map { it.title } })
+    }
+
+    @Test fun doneItemsAreHidden() {
+        val items = listOf(task("done", at(20, 12)).copy(doneAt = now.toInstant()))
+        assertEquals(emptyList<TimelineSection>(), buildTimeline(items, now))
+    }
+}

@@ -1,0 +1,60 @@
+package com.sdiverdi.dome.domain
+
+import com.sdiverdi.dome.data.Area
+import com.sdiverdi.dome.data.Item
+import com.sdiverdi.dome.data.Kind
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Short human-readable times, e.g. "3 PM", "3:30 PM", "Thu", "Jan 5". */
+object Format {
+    private val withMinutes = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    private val hourOnly = DateTimeFormatter.ofPattern("h a", Locale.US)
+    private val weekday = DateTimeFormatter.ofPattern("EEE", Locale.US)
+    private val monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+
+    fun time(instant: Instant, zone: ZoneId): String {
+        val t = instant.atZone(zone)
+        return (if (t.minute == 0) hourOnly else withMinutes).format(t)
+    }
+
+    fun day(date: LocalDate, today: LocalDate): String = when {
+        date == today -> "Today"
+        date == today.plusDays(1) -> "Tomorrow"
+        date.isAfter(today) && date.isBefore(today.plusDays(7)) -> weekday.format(date)
+        else -> monthDay.format(date)
+    }
+
+    fun estimate(minutes: Int): String = when {
+        minutes < 60 -> "${minutes}m"
+        minutes % 60 == 0 -> "${minutes / 60}h"
+        else -> "${minutes / 60}h${minutes % 60}m"
+    }
+
+    fun area(area: Area) = if (area == Area.WORK) "Work" else "Personal"
+
+    /** The when-part of an item, e.g. "3 PM – 4 PM" or "due 5 PM · ~1h". */
+    fun schedule(item: Item, zone: ZoneId, today: LocalDate, withDay: Boolean): String {
+        fun dayPrefix(i: Instant) = if (withDay) day(i.atZone(zone).toLocalDate(), today) + " " else ""
+        return when (item.kind) {
+            Kind.EVENT -> {
+                val start = item.startAt ?: return ""
+                val end = item.endAt
+                dayPrefix(start) + time(start, zone) + (end?.let { " – " + time(it, zone) } ?: "")
+            }
+            Kind.TASK -> {
+                val due = item.dueAt?.let { "due " + dayPrefix(it) + time(it, zone) }
+                listOfNotNull(due, item.estimateMin?.let { "~" + estimate(it) }).joinToString(" · ")
+            }
+        }
+    }
+
+    /** The one-line confirmation shown after a command, e.g. "Added: Dentist · Thu 3 PM – 4 PM · Personal". */
+    fun confirmation(item: Item, zone: ZoneId, today: LocalDate): String =
+        listOf("Added: ${item.title}", schedule(item, zone, today, withDay = true), area(item.area))
+            .filter { it.isNotEmpty() }
+            .joinToString(" · ")
+}
