@@ -46,7 +46,7 @@ A personal Android app on a Moto G 2025 that keeps work and personal todos in on
 - **Tasks vs events** (decided Dec 20, 2026): a **task** can be done any time until it's due (or has no due); an **event** happens at a specific time. "at 3" usually means an event, "by 3" a task deadline. Events show their start time in a column on the left (tertiary color); tasks show an open circle. Holding an item and saying "it's an event" / "it's just a deadline" converts it.
 - Events with no end are moments (a drop-off, leaving for something): no hour-long block is invented, and they stay under Now for 15 minutes after they start.
 - Mixes tasks, my events, and Google Calendar events (shown as read-only and visually distinct).
-- **Swipe right** to mark an item done, **swipe left** to delete it, **hold** it to speak a change.
+- **Swipes follow the tabs** (decided Dec 20, 2026): swipe right moves an item toward the tab on the right, swipe left moves it back. In To do, right = Done (left does nothing). In Done, left = back to To do, right = Delete. **Hold** an item to speak a change ("delete" works there too).
 - A **Done** tab (next to **To do**) lists completed items by the day they were completed. Swiping right there restores an item.
 - Every change shows a confirmation with **Undo**.
 - Work and Personal are not shown anywhere in the app (decided Dec 20, 2026). The `area` column stays in the database but nothing displays it.

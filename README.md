@@ -3,7 +3,7 @@
 A personal Android todo app run by voice. Hold the mic and say something new ("dentist thursday 3 to 4", "pay rent this week"), or hold an existing item and say what to change ("push to 4", "done", "takes an hour"). Claude turns what you say into tasks and events. A Next up tab suggests what to do now, and notifications remind you when it's time.
 
 - **Tasks** can be done any time until they're due, or have no due date. **Events** happen at a time.
-- **Swipe right** to mark an item done (or restore it from Done), **swipe left** to delete it. Every change can be undone.
+- **Swipes follow the tabs:** in To do, swipe right to mark an item done. In Done, swipe left to send it back to To do, or right to delete it. Every change can be undone.
 - **Reminders:** events notify 10 minutes before they start; tasks notify at their latest start (due minus estimate).
 - Data stays on the phone. Speech uses Android's built-in recognizer; only the transcript is sent to Claude.
 

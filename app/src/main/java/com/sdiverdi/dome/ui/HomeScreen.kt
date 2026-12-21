@@ -209,16 +209,15 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
                 }
             }
             Tab.DONE -> if (state.done.isEmpty()) {
-                EmptyMessage("Nothing done yet. Swipe an item right to complete it.", modifier)
+                EmptyMessage("Nothing done yet. Swipe an item right in To do to finish it.", modifier)
             } else {
                 LazyColumn(modifier, contentPadding = PaddingValues(vertical = 8.dp)) {
                     for (group in state.done) {
                         item(key = "done-" + group.label) { HeaderText(group.label) }
                         items(group.items, key = { it.id }) { item ->
                             SwipeRow(
-                                rightLabel = "Restore",
-                                onSwipeRight = { viewModel.restore(item) },
-                                onSwipeLeft = { viewModel.delete(item) },
+                                right = SwipeAction("Delete", destructive = true) { viewModel.delete(item) },
+                                left = SwipeAction("Back to To do") { viewModel.restore(item) },
                             ) {
                                 ItemContent(
                                     item = item,
@@ -248,9 +247,8 @@ private fun LazyListScope.todoList(state: HomeUiState, viewModel: HomeViewModel,
         val withDay = section.section == Section.OVERDUE || section.section == Section.LATER
         items(section.items, key = { it.id }) { item ->
             SwipeRow(
-                rightLabel = "Done",
-                onSwipeRight = { viewModel.complete(item) },
-                onSwipeLeft = { viewModel.delete(item) },
+                right = SwipeAction("Done") { viewModel.complete(item) },
+                left = null,
             ) {
                 ItemContent(
                     item = item,
@@ -278,19 +276,24 @@ private fun LazyListScope.todoList(state: HomeUiState, viewModel: HomeViewModel,
     }
 }
 
-/** A row that runs [onSwipeRight] when swiped right and [onSwipeLeft] (delete) when swiped left. */
+/** What a swipe in one direction does: its label, and whether it destroys (shown in red). */
+private class SwipeAction(val label: String, val destructive: Boolean = false, val run: () -> Unit)
+
+/**
+ * A row with an action for each swipe direction. Swiping right moves an item toward the tab on
+ * the right (To do → Done → deleted), swiping left moves it back. A null action disables that side.
+ */
 @Composable
 private fun SwipeRow(
-    rightLabel: String,
-    onSwipeRight: () -> Unit,
-    onSwipeLeft: () -> Unit,
+    right: SwipeAction?,
+    left: SwipeAction?,
     content: @Composable () -> Unit,
 ) {
     val state = rememberSwipeToDismissBoxState()
     LaunchedEffect(state.currentValue) {
         when (state.currentValue) {
-            SwipeToDismissBoxValue.StartToEnd -> onSwipeRight()
-            SwipeToDismissBoxValue.EndToStart -> onSwipeLeft()
+            SwipeToDismissBoxValue.StartToEnd -> right?.run?.invoke()
+            SwipeToDismissBoxValue.EndToStart -> left?.run?.invoke()
             SwipeToDismissBoxValue.Settled -> return@LaunchedEffect
         }
         // If the row is still on screen afterwards (e.g. Undo), it should not stay swiped.
@@ -298,20 +301,27 @@ private fun SwipeRow(
     }
     SwipeToDismissBox(
         state = state,
+        enableDismissFromStartToEnd = right != null,
+        enableDismissFromEndToStart = left != null,
         backgroundContent = {
-            val deleting = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(if (deleting) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart,
-            ) {
-                Text(
-                    if (deleting) "Delete" else rightLabel,
-                    color = if (deleting) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.Bold,
-                )
+            val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            val action = if (toRight) right else left
+            if (action != null) {
+                val colors = MaterialTheme.colorScheme
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(if (action.destructive) colors.errorContainer else colors.primaryContainer)
+                        .padding(horizontal = 24.dp),
+                    // The label sits on the side the row is moving away from.
+                    contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    Text(
+                        action.label,
+                        color = if (action.destructive) colors.onErrorContainer else colors.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         },
     ) {
