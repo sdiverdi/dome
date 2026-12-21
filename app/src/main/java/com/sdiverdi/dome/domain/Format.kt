@@ -54,6 +54,15 @@ object Format {
     fun pastDay(date: LocalDate): String = pastDayFormat.format(date)
 
     /** The when-part of an item, e.g. "3 PM – 4 PM" or "due 5 PM · ~1h". */
+    /** An event's line under its title, next to its start time: day (if wanted) and end. Null if nothing to add. */
+    fun eventDetail(item: Item, zone: ZoneId, today: LocalDate, withDay: Boolean): String? {
+        val start = item.startAt ?: return null
+        return listOfNotNull(
+            if (withDay) day(start.atZone(zone).toLocalDate(), today) else null,
+            item.endAt?.let { "until " + time(it, zone) },
+        ).joinToString(" · ").ifEmpty { null }
+    }
+
     fun schedule(item: Item, zone: ZoneId, today: LocalDate, withDay: Boolean): String {
         fun dayPrefix(i: Instant) = if (withDay) day(i.atZone(zone).toLocalDate(), today) + " " else ""
         return when (item.kind) {

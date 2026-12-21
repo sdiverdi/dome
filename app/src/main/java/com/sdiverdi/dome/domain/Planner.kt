@@ -42,9 +42,9 @@ object Planner {
 
         val events = open.filter { it.kind == Kind.EVENT && it.startAt != null }
         val current = events
-            .filter { !it.startAt!!.isAfter(nowI) && (it.endAt ?: it.startAt).isAfter(nowI) }
-            .minByOrNull { it.endAt ?: it.startAt!! }
-        val freeFrom = current?.let { it.endAt ?: it.startAt!! } ?: nowI
+            .filter { !it.startAt!!.isAfter(nowI) && eventEnd(it).isAfter(nowI) }
+            .minByOrNull { eventEnd(it) }
+        val freeFrom = current?.let { eventEnd(it) } ?: nowI
         val nextEvent = events.filter { it.startAt!!.isAfter(nowI) }.minByOrNull { it.startAt!! }
         val freeUntil = nextEvent?.startAt?.takeIf { it.isAfter(freeFrom) }
 
@@ -98,4 +98,7 @@ object Planner {
         }
         return listOfNotNull(main, gap).joinToString(". ").replaceFirstChar { it.uppercase() }
     }
+
+    /** A moment-in-time event counts as happening for a short while after it starts. */
+    private fun eventEnd(event: Item): java.time.Instant = event.endAt ?: event.startAt!!.plus(POINT_EVENT_GRACE)
 }

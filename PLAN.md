@@ -43,6 +43,8 @@ A personal Android app on a Moto G 2025 that keeps work and personal todos in on
 ### The timeline (seeing everything)
 - Shown above the input bar, which sits at the bottom of the screen just above the keyboard: **Overdue** → **Now** → **Today** → **Tomorrow** → **Later** → **Anytime**.
 - **Anytime** items never become overdue and never trigger reminders. They are listed oldest first with their age ("added 3 weeks ago").
+- **Tasks vs events** (decided Dec 20, 2026): a **task** can be done any time until it's due (or has no due); an **event** happens at a specific time. "at 3" usually means an event, "by 3" a task deadline. Events show their start time in a column on the left (tertiary color); tasks show an open circle. Holding an item and saying "it's an event" / "it's just a deadline" converts it.
+- Events with no end are moments (a drop-off, leaving for something): no hour-long block is invented, and they stay under Now for 15 minutes after they start.
 - Mixes tasks, my events, and Google Calendar events (shown as read-only and visually distinct).
 - **Swipe right** to mark an item done, **swipe left** to delete it, **hold** it to speak a change.
 - A **Done** tab (next to **To do**) lists completed items by the day they were completed. Swiping right there restores an item.
@@ -64,7 +66,7 @@ data class Item(
     val dueAt: Instant?,          // TASK: deadline (null = Anytime)
     val estimateMin: Int?,        // TASK: optional
     val startAt: Instant?,        // EVENT: required
-    val endAt: Instant?,          // EVENT: required
+    val endAt: Instant?,          // EVENT: optional; null = a moment (drop-off, departure)
     val doneAt: Instant?,
     val snoozedUntil: Instant?,
     val sourceText: String,       // the original command, for debugging and undo

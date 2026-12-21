@@ -60,8 +60,25 @@ class ActionApplierTest {
         assertNull(after(adding, Action(Op.ADD_TASK, title = "Look into bikes")).dueAt)
     }
 
-    @Test fun eventWithoutEndLastsAnHour() {
-        assertEquals(at(21, 10, 30), after(adding, Action(Op.ADD_EVENT, title = "Standup", start = local(21, 9, 30))).endAt)
+    @Test fun eventWithoutEndIsAMoment() {
+        val item = after(adding, Action(Op.ADD_EVENT, title = "Drop-off", start = local(21, 8, 45)))
+        assertEquals(at(21, 8, 45), item.startAt)
+        assertNull(item.endAt)
+    }
+
+    @Test fun momentEventMovesWithoutGainingAnEnd() {
+        val dropOff = after(adding, Action(Op.ADD_EVENT, title = "Drop-off", start = local(21, 8, 45)))
+        val moved = after(holding(dropOff), Action(Op.UPDATE, start = local(22, 9)))
+        assertEquals(at(22, 9), moved.startAt)
+        assertNull(moved.endAt)
+    }
+
+    @Test fun eventBecomesTaskWithDue() {
+        val item = after(holding(dentist), Action(Op.UPDATE, due = local(24, 15)))
+        assertEquals(Kind.TASK, item.kind)
+        assertEquals(at(24, 15), item.dueAt)
+        assertNull(item.startAt)
+        assertNull(item.endAt)
     }
 
     @Test fun rejectsBadAdds() {
@@ -101,7 +118,8 @@ class ActionApplierTest {
         val item = after(holding(milk), Action(Op.UPDATE, start = local(21, 12)))
         assertEquals(Kind.EVENT, item.kind)
         assertNull(item.dueAt)
-        assertEquals(at(21, 13), item.endAt)
+        assertEquals(at(21, 12), item.startAt)
+        assertNull(item.endAt)
     }
 
     @Test fun completeReopenDelete() {

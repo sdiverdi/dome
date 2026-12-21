@@ -55,23 +55,26 @@ class PhraseEvalTest {
 
     private val cases = listOf(
         // The mic: everything is a new item.
+        // Things that happen at a time are events, with no end unless one is given.
         Case("d&d camp tomorrow leave at 8:45 a.m.") { r ->
-            val a = one(r, Op.ADD_TASK) ?: return@Case "want one add_task"
-            expect(a.due == at(12, 21, 8, 45) && a.title!!.contains("camp", true), "due tomorrow 8:45, title about camp")
+            val a = one(r, Op.ADD_EVENT) ?: return@Case "want one add_event"
+            expect(a.start == at(12, 21, 8, 45) && a.end == null && a.title!!.contains("camp", true), "event tomorrow 8:45, no end")
         },
         Case("d&d camp Tuesday leave at 8:45 a.m.") { r ->
-            expect(one(r, Op.ADD_TASK)?.due == at(12, 22, 8, 45), "task due Tue 8:45")
+            expect(one(r, Op.ADD_EVENT)?.start == at(12, 22, 8, 45), "event Tue 8:45")
         },
         // Once changed an existing "Gabby to D&D" instead of adding a second one.
         Case("Gabby to D&D 8:45 a.m. Tuesday") { r ->
-            val a = r.actions.singleOrNull() ?: return@Case "want one add"
-            expect((if (a.op == Op.ADD_EVENT) a.start else a.due) == at(12, 22, 8, 45), "new item Tue 8:45")
+            val a = one(r, Op.ADD_EVENT) ?: return@Case "want one add_event"
+            expect(a.start == at(12, 22, 8, 45) && a.end == null, "event Tue 8:45, no end")
         },
-        // A drop-off can fairly be a task due at 8:45 or an event starting then.
         Case("what Gabby to d&d tomorrow at 8:45 a.m.") { r ->
-            val a = r.actions.singleOrNull() ?: return@Case "want one add"
-            val time = if (a.op == Op.ADD_EVENT) a.start else a.due
-            expect(time == at(12, 21, 8, 45) && !a.title!!.startsWith("what", true), "tomorrow 8:45, no stray 'what'")
+            val a = one(r, Op.ADD_EVENT) ?: return@Case "want one add_event"
+            expect(a.start == at(12, 21, 8, 45) && !a.title!!.startsWith("what", true), "event tomorrow 8:45, no stray 'what'")
+        },
+        Case("send the report to Dana by 3") { r ->
+            val a = one(r, Op.ADD_TASK) ?: return@Case "want one add_task"
+            expect(a.due == at(12, 20, 15), "task due today 15:00")
         },
         Case("dentist again on friday 2 to 3") { r ->
             val a = one(r, Op.ADD_EVENT) ?: return@Case "want one add_event"
@@ -97,11 +100,18 @@ class PhraseEvalTest {
             expect(a.due == at(12, 25, 17) && a.estimateMin == 120 && a.area == Area.WORK, "due Fri 17:00, 120 min, work")
         },
         Case("buy bread and call grandma at 3") { r ->
-            if (r.actions.size != 2 || r.actions.any { it.op != Op.ADD_TASK }) return@Case "want two add_task"
-            expect(r.actions[0].due == null && r.actions[1].due == at(12, 20, 15), "bread undated, grandma due today 15:00")
+            if (r.actions.size != 2) return@Case "want two adds"
+            val (bread, call) = r.actions
+            expect(
+                bread.op == Op.ADD_TASK && bread.due == null && call.op == Op.ADD_EVENT && call.start == at(12, 20, 15),
+                "bread undated task, grandma call event today 15:00",
+            )
         },
         Case("pick up dry cleaning at 9") { r ->
-            expect(one(r, Op.ADD_TASK)?.due == at(12, 21, 9), "due tomorrow 9:00 (9am passed)")
+            expect(one(r, Op.ADD_EVENT)?.start == at(12, 21, 9), "event tomorrow 9:00 (9am passed)")
+        },
+        Case("pick up dry cleaning before 6") { r ->
+            expect(one(r, Op.ADD_TASK)?.due == at(12, 20, 18), "task due today 18:00")
         },
         Case("renew passport next week") { r ->
             // On a Sunday, this week's Friday has passed, so "next week" is the coming week.
@@ -116,7 +126,12 @@ class PhraseEvalTest {
             expect(a.start == at(12, 21, 16), "start Mon 16:00")
         },
         Case("push to 4", dentist) { r -> expect(one(r, Op.UPDATE)?.start == at(12, 24, 16), "start Thu 16:00") },
-        Case("tuesday", gabby) { r -> expect(one(r, Op.UPDATE)?.due == at(12, 22, 8, 45) || one(r, Op.UPDATE)?.due == at(12, 22, 17), "due Tue") },
+        // Gabby is due tomorrow 8:00 in this fixture.
+        Case("tuesday", gabby) { r -> expect(one(r, Op.UPDATE)?.due?.toLocalDate() == at(12, 22, 8).toLocalDate(), "due Tue") },
+        Case("it's an event, it happens at that time", gabby) { r ->
+            expect(one(r, Op.UPDATE)?.start == at(12, 21, 8), "start at its due time, tomorrow 8:00")
+        },
+        Case("this is just a deadline", dentist) { r -> expect(one(r, Op.UPDATE)?.due == at(12, 24, 15), "due Thu 15:00") },
         Case("done", milk) { r -> expect(one(r, Op.COMPLETE) != null, "complete") },
         Case("takes about an hour", bike) { r -> expect(one(r, Op.UPDATE)?.estimateMin == 60, "estimate 60") },
         Case("never mind", q3) { r -> expect(one(r, Op.DELETE) != null, "delete") },

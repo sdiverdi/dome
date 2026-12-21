@@ -46,17 +46,20 @@ describes something new. You are not shown existing items and you never change t
 resembles something the user may already have (a weekly drop-off, a second appointment), it is still a
 new item.
 
-Item kinds:
-- task: something to do, with an optional deadline (due) and an optional estimate of how long it takes.
-- event: something at a fixed time with a start and end (meetings, appointments, classes, flights).
-  If only a start is given for an event, leave end null (the app uses one hour).
+Item kinds. The difference is whether it happens AT a time or can be done any time BEFORE one:
+- event: happens at a specific time. Meetings, appointments, classes, flights, calls set for a time,
+  drop-offs and pick-ups, leaving for something, anything "at 3" that can't be done earlier. Set start;
+  set end only when a duration or end time is given ("3 to 4", "for an hour"), otherwise end null.
+- task: can be done any time until a deadline, or with no deadline at all. "by friday", "before 5",
+  "this week", "tomorrow" (a day with no time), or no timing. Set due; optional estimate_min.
+- A time with "at" usually means an event ("call grandma at 3", "Gabby to D&D 8:45 Tuesday"). A time
+  with "by"/"before"/"due" means a task deadline ("send the report by 3").
 
-When to set due:
+When to set a task's due:
 - Follow the timing rules below.
 - No timing at all ("look into a new bike", "buy bread", "learn to make bread") means due null: an
   open-ended item. Never invent a deadline. Only "today", "asap", "now", "tonight" and similar make it
   due today.
-- "leave at 8:45 for X" or "X, leave at 8:45" is a task "Leave for X" due at 8:45.
 
 estimate_min: only when the user gives a duration for a task ("~1h", "takes 30 min", "half an hour").
 area: "work" when the item is clearly about a job (colleagues, clients, standups, reports, a work
@@ -80,8 +83,12 @@ actions on it only; never add new items.
 - "done", "finished", "did it" complete it. "not done", "undo done" reopen it (only if it is done).
 - "delete", "remove", "never mind", "cancel" delete it.
 - A new time moves it: for a task set due ("tomorrow", "friday at noon", "push to 4"); for an event set
-  start, and end only when given (the app keeps the length otherwise). A start and end make it an event;
-  a deadline makes it a task. due "none" removes a task's deadline.
+  start, and end only when given (the app keeps the length otherwise). due "none" removes a task's
+  deadline.
+- Events happen at a time; tasks can be done any time before their due. "it's an event", "this happens
+  at that time", "that's when it is" on a task: set start (to its due time unless another is given).
+  "it's a task", "any time before then", "it's a deadline" on an event: set due (to its start unless
+  another is given).
 - "takes an hour", "about 20 minutes" set estimate_min.
 - "rename to X", "call it X", "change it to X" set title. "this is work"/"personal" set area.
 - In an update set only the fields that change and leave the others null.

@@ -4,6 +4,9 @@ import com.sdiverdi.dome.data.Item
 import com.sdiverdi.dome.data.Kind
 import java.time.ZonedDateTime
 
+/** An event with no end (a moment, like a drop-off) stays listed under Now this long after it starts. */
+val POINT_EVENT_GRACE: java.time.Duration = java.time.Duration.ofMinutes(15)
+
 enum class Section(val label: String) {
     OVERDUE("Overdue"),
     NOW("Now"),
@@ -34,7 +37,7 @@ fun buildTimeline(items: List<Item>, now: ZonedDateTime): List<TimelineSection> 
                 }
                 Kind.EVENT -> {
                     val start = item.startAt ?: return@mapNotNull null
-                    val end = item.endAt ?: start
+                    val end = item.endAt ?: start.plus(POINT_EVENT_GRACE)
                     when {
                         !end.isAfter(nowInstant) -> return@mapNotNull null
                         !start.isAfter(nowInstant) -> Section.NOW

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,7 @@ import com.sdiverdi.dome.R
 import com.sdiverdi.dome.data.Command
 import com.sdiverdi.dome.data.CommandStatus
 import com.sdiverdi.dome.data.Item
+import com.sdiverdi.dome.data.Kind
 import com.sdiverdi.dome.domain.Format
 import com.sdiverdi.dome.domain.Section
 import kotlinx.coroutines.launch
@@ -212,6 +214,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
                                     item = item,
                                     subtitle = "Done " + Format.time(item.doneAt!!, state.now.zone) +
                                         " · " + Format.schedule(item, state.now.zone, state.now.toLocalDate(), withDay = true),
+                                    zone = state.now.zone,
                                     talk = talk,
                                     dimmed = true,
                                 )
@@ -241,7 +244,9 @@ private fun LazyListScope.todoList(state: HomeUiState, viewModel: HomeViewModel,
             ) {
                 ItemContent(
                     item = item,
-                    subtitle = Format.schedule(item, state.now.zone, state.now.toLocalDate(), withDay),
+                    subtitle = if (item.kind == Kind.EVENT) Format.eventDetail(item, state.now.zone, state.now.toLocalDate(), withDay)
+                    else Format.schedule(item, state.now.zone, state.now.toLocalDate(), withDay),
+                    zone = state.now.zone,
                     subtitleColor = if (section.section == Section.OVERDUE) MaterialTheme.colorScheme.error else null,
                     talk = talk,
                 )
@@ -304,35 +309,70 @@ private fun SwipeRow(
     }
 }
 
-/** An item row. Press and hold it to speak a change to it. */
+/**
+ * An item row. Events show their time in a column on the left, because they happen at it;
+ * tasks show an open circle, because they can be done any time before their due. Press and
+ * hold the row to speak a change to it.
+ */
 @Composable
 private fun ItemContent(
     item: Item,
-    subtitle: String,
+    subtitle: String?,
+    zone: java.time.ZoneId,
     talk: Talk,
     subtitleColor: Color? = null,
     dimmed: Boolean = false,
 ) {
     val selected = talk.targetId == item.id
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .holdToTalk(item.id, afterLongPress = true, onStart = { talk.start(item) }, onRelease = talk.release)
             .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            item.title,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        KindMarker(item, zone, dimmed)
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (item.kind == Kind.EVENT) FontWeight.Medium else null,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** The left column of a row: an event's start time, or a task's open circle. */
+@Composable
+private fun KindMarker(item: Item, zone: java.time.ZoneId, dimmed: Boolean = false) {
+    Box(Modifier.width(64.dp), contentAlignment = Alignment.CenterStart) {
+        val start = item.startAt
+        if (item.kind == Kind.EVENT && start != null) {
+            val (clock, half) = Format.time(start, zone).split(Regex("[\\s\u202F]")).let { it[0] to it.getOrElse(1) { "" } }
+            val color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary
+            Column {
+                Text(clock, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+                Text(half, style = MaterialTheme.typography.labelSmall, color = color)
+            }
+        } else {
+            Box(
+                Modifier
+                    .padding(start = 4.dp)
+                    .size(20.dp)
+                    .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
+            )
+        }
     }
 }
 
@@ -533,18 +573,22 @@ private fun NextUpPane(
             )
             for (item in next.then) {
                 val selected = talk.targetId == item.id
-                Column(
+                Row(
                     Modifier
                         .fillMaxWidth()
                         .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                         .holdToTalk(item.id, afterLongPress = true, onStart = { talk.start(item) }, onRelease = talk.release),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(item.title, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        Format.schedule(item, zone, today, withDay = true),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    KindMarker(item, zone)
+                    Column {
+                        Text(item.title, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            Format.schedule(item, zone, today, withDay = true),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

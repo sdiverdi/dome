@@ -4,6 +4,7 @@ import com.sdiverdi.dome.data.Area
 import com.sdiverdi.dome.data.Item
 import com.sdiverdi.dome.data.Kind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -19,10 +20,19 @@ class TimelineTest {
         sourceText = title, createdAt = now.toInstant(), updatedAt = now.toInstant(),
     )
 
-    private fun event(title: String, start: java.time.Instant, end: java.time.Instant) = Item(
+    private fun event(title: String, start: java.time.Instant, end: java.time.Instant?) = Item(
         kind = Kind.EVENT, title = title, area = Area.PERSONAL, startAt = start, endAt = end,
         sourceText = title, createdAt = now.toInstant(), updatedAt = now.toInstant(),
     )
+
+    @Test fun momentEventStaysUnderNowBriefly() {
+        val dropOff = event("Drop-off", at(20, 10).minusSeconds(10 * 60), null)
+        assertEquals(Section.NOW, buildTimeline(listOf(dropOff), now).single().section)
+        val earlier = event("Earlier", at(20, 10).minusSeconds(20 * 60), null)
+        assertTrue(buildTimeline(listOf(earlier), now).isEmpty())
+        val later = event("Later", at(21, 8), null)
+        assertEquals(Section.TOMORROW, buildTimeline(listOf(later), now).single().section)
+    }
 
     @Test fun groupsAndSorts() {
         val items = listOf(

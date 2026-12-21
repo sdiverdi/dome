@@ -21,7 +21,6 @@ sealed interface ApplyResult {
  * allows new items; editing mode only allows changes to the held item.
  */
 object ActionApplier {
-    val DEFAULT_EVENT_LENGTH: Duration = Duration.ofHours(1)
     private const val MAX_ESTIMATE_MIN = 24 * 60
     private val ADD_OPS = setOf(Op.ADD_TASK, Op.ADD_EVENT)
 
@@ -48,11 +47,12 @@ object ActionApplier {
                 if (title.isEmpty()) return ApplyResult.Rejected("No title for the new item")
                 val item = if (action.op == Op.ADD_EVENT) {
                     val start = action.start ?: return ApplyResult.Rejected("No start time for \"$title\"")
-                    val end = action.end ?: start.plus(DEFAULT_EVENT_LENGTH)
-                    if (!end.isAfter(start)) return ApplyResult.Rejected("\"$title\" ends before it starts")
+                    // No end given: a moment in time (a drop-off, a departure), not a block.
+                    val end = action.end
+                    if (end != null && !end.isAfter(start)) return ApplyResult.Rejected("\"$title\" ends before it starts")
                     Item(
                         kind = Kind.EVENT, title = title, area = action.area ?: Area.PERSONAL,
-                        startAt = start.atZone(zone).toInstant(), endAt = end.atZone(zone).toInstant(),
+                        startAt = start.atZone(zone).toInstant(), endAt = end?.atZone(zone)?.toInstant(),
                         sourceText = sourceText, createdAt = stamp, updatedAt = stamp,
                     )
                 } else {
@@ -109,14 +109,14 @@ object ActionApplier {
         if (action.start != null || action.end != null) {
             val oldStart = item.startAt?.atZone(zone)?.toLocalDateTime()
             val oldEnd = item.endAt?.atZone(zone)?.toLocalDateTime()
-            val length = if (oldStart != null && oldEnd != null) Duration.between(oldStart, oldEnd) else DEFAULT_EVENT_LENGTH
             val start = action.start ?: oldStart ?: return null
-            // Moving only the start keeps the event's length.
-            val end = action.end ?: start.plus(length)
-            if (!end.isAfter(start)) return null
+            // Moving only the start keeps the event's length (or keeps it a moment, with no end).
+            val end = action.end
+                ?: if (oldStart != null && oldEnd != null) start.plus(Duration.between(oldStart, oldEnd)) else null
+            if (end != null && !end.isAfter(start)) return null
             result = result.copy(
                 kind = Kind.EVENT, dueAt = null,
-                startAt = start.atZone(zone).toInstant(), endAt = end.atZone(zone).toInstant(),
+                startAt = start.atZone(zone).toInstant(), endAt = end?.atZone(zone)?.toInstant(),
             )
         } else if (action.due != null || action.clearDue) {
             result = result.copy(
