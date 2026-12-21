@@ -24,16 +24,18 @@ class QuickParserTest {
     private fun t(day: Int, hour: Int, minute: Int = 0, month: Int = 12, year: Int = 2026) =
         ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone)
 
-    @Test fun plainTitleIsDueTodayAt5pm() {
-        val d = parse("buy milk")
+    @Test fun plainTitleHasNoDueDate() {
+        val d = parse("look into a new bike")
         assertEquals(Kind.TASK, d.kind)
-        assertEquals("buy milk", d.title)
-        assertEquals(t(20, 17), d.due)
+        assertEquals("look into a new bike", d.title)
+        assertNull(d.due)
         assertEquals(Area.PERSONAL, d.area)
     }
 
-    @Test fun plainTitleAfter5pmIsDueEndOfDay() {
-        assertEquals(t(20, 23, 59), parse("buy milk", t(20, 18)).due)
+    @Test fun todayWithoutTimeIsDue5pm() = assertEquals(t(20, 17), parse("buy milk @ today").due)
+
+    @Test fun todayAfter5pmIsDueEndOfDay() {
+        assertEquals(t(20, 23, 59), parse("buy milk @ today", t(20, 18)).due)
     }
 
     @Test fun timeOnly() = assertEquals(t(20, 15), parse("call mom @ 3pm").due)

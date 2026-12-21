@@ -272,7 +272,7 @@ private fun CommandInput(text: String, onTextChange: (String) -> Unit, onSubmit:
             value = text,
             onValueChange = onTextChange,
             modifier = Modifier.weight(1f).focusRequester(focusRequester),
-            placeholder = { Text("dentist @ thu 3-4pm") },
+            placeholder = { Text("dentist @ thu 3-4pm, or just an idea") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) onSubmit() }),
             singleLine = true,

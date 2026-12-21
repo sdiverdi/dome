@@ -59,6 +59,25 @@ class TimelineTest {
         )
     }
 
+    @Test fun undatedTasksGoToAnytimeOldestFirst() {
+        val items = listOf(
+            task("newer", at(20, 9)).copy(dueAt = null, createdAt = at(19, 9)),
+            task("older", at(20, 9)).copy(dueAt = null, createdAt = at(1, 9)),
+            task("dated", at(20, 12)),
+        )
+        val timeline = buildTimeline(items, now)
+        assertEquals(Section.ANYTIME, timeline.last().section)
+        assertEquals(listOf("older", "newer"), timeline.last().items.map { it.title })
+    }
+
+    @Test fun ageOfUndatedItems() {
+        val today = now.toLocalDate()
+        assertEquals("added today", Format.age(today, today))
+        assertEquals("added yesterday", Format.age(today.minusDays(1), today))
+        assertEquals("added 5 days ago", Format.age(today.minusDays(5), today))
+        assertEquals("added 3 weeks ago", Format.age(today.minusDays(21), today))
+    }
+
     @Test fun doneItemsAreHidden() {
         val items = listOf(task("done", at(20, 12)).copy(doneAt = now.toInstant()))
         assertEquals(emptyList<TimelineSection>(), buildTimeline(items, now))

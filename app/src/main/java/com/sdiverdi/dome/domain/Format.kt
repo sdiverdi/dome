@@ -27,6 +27,18 @@ object Format {
         else -> monthDay.format(date)
     }
 
+    /** How long ago an undated item was added, e.g. "added 3 weeks ago". */
+    fun age(added: LocalDate, today: LocalDate): String {
+        val days = java.time.temporal.ChronoUnit.DAYS.between(added, today)
+        return when {
+            days <= 0 -> "added today"
+            days == 1L -> "added yesterday"
+            days < 14 -> "added $days days ago"
+            days < 60 -> "added ${days / 7} weeks ago"
+            else -> "added ${days / 30} months ago"
+        }
+    }
+
     fun estimate(minutes: Int): String = when {
         minutes < 60 -> "${minutes}m"
         minutes % 60 == 0 -> "${minutes / 60}h"
@@ -48,6 +60,7 @@ object Format {
             }
             Kind.TASK -> {
                 val due = item.dueAt?.let { "due " + dayPrefix(it) + time(it, zone) }
+                    ?: age(item.createdAt.atZone(zone).toLocalDate(), today)
                 listOfNotNull(due, item.estimateMin?.let { "~" + estimate(it) }).joinToString(" · ")
             }
         }
@@ -55,7 +68,14 @@ object Format {
 
     /** The one-line confirmation shown after a command, e.g. "Added: Dentist · Thu 3 PM – 4 PM · Personal". */
     fun confirmation(item: Item, zone: ZoneId, today: LocalDate): String =
-        listOf("Added: ${item.title}", schedule(item, zone, today, withDay = true))
+        listOf(
+            "Added: ${item.title}",
+            if (item.kind == Kind.TASK && item.dueAt == null) {
+                listOfNotNull("anytime", item.estimateMin?.let { "~" + estimate(it) }).joinToString(" · ")
+            } else {
+                schedule(item, zone, today, withDay = true)
+            },
+        )
             .filter { it.isNotEmpty() }
             .joinToString(" · ")
 }

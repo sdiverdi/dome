@@ -28,7 +28,11 @@ A personal Android app on a Moto G 2025 that keeps work and personal todos in on
   - **Complete or delete:** "done with Q3 numbers", "cancel the dentist"
   - **Ask:** "what's next?", "what's left today?", "am I free at 2?"
 - **Confirm, don't ask.** The result is shown as one line, such as *"Added: Send Q3 numbers · due Fri 12:00 · ~1h · Work"*, with **Undo**. Mistakes are fixed by typing another command. There are no forms or pickers.
-- **Defaults when information is missing.** No date means today. No time means 17:00, or end of the day if that time has already passed. Every default is shown in the confirmation line.
+- **Three levels of timing**, chosen from how I phrase things:
+  - **An exact time** ("dentist thu 3–4", "call mom at 3"): a due time or a start and end.
+  - **A rough timeframe** ("this week", "before Christmas", "next month"): due at the end of that period (e.g. Fri 17:00 for "this week").
+  - **No timing at all** ("look into a new bike"): no due date. The item goes under **Anytime**. Urgent wording ("need to … today", "asap") means today instead.
+- **Defaults when information is missing.** A day without a time is due at 17:00 that day, or 23:59 if that is today and 17:00 has passed. Every default is shown in the confirmation line.
 - **Ambiguity.** If an edit could match more than one item, the app shows the candidates as chips and I tap one. That is the only time it asks a question.
 - **Capture is never lost.** The raw text is saved to the database first. It is then interpreted, retried later when offline, and shown as a "pending" item until it has been processed.
 
@@ -38,7 +42,8 @@ A personal Android app on a Moto G 2025 that keeps work and personal todos in on
 - Share text from any app into the todo app.
 
 ### The timeline (seeing everything)
-- Shown above the input bar, which sits at the bottom of the screen just above the keyboard: **Overdue** → **Now/Next** → **Today** → **Tomorrow** → **Later**.
+- Shown above the input bar, which sits at the bottom of the screen just above the keyboard: **Overdue** → **Now** → **Today** → **Tomorrow** → **Later** → **Anytime**.
+- **Anytime** items never become overdue and never trigger reminders. They are listed oldest first with their age ("added 3 weeks ago").
 - Mixes tasks, my events, and Google Calendar events (shown as read-only and visually distinct).
 - **Swipe right** to mark an item done, or long-press to delete it. Nothing else in the timeline is editable directly.
 - A **Done** tab (next to **To do**) lists completed items by the day they were completed. Swiping right there restores an item.
@@ -57,7 +62,7 @@ data class Item(
     val kind: Kind,
     val title: String,
     val area: Area,               // inferred by the interpreter
-    val dueAt: Instant?,          // TASK: deadline (required)
+    val dueAt: Instant?,          // TASK: deadline (null = Anytime)
     val estimateMin: Int?,        // TASK: optional
     val startAt: Instant?,        // EVENT: required
     val endAt: Instant?,          // EVENT: required
@@ -97,7 +102,7 @@ data class Command(               // the inbox of raw input
 
 - **Busy time** = my events plus Google Calendar events.
 - **Task ordering:** by latest start (`dueAt − estimate`, default estimate 15 min), then by due time.
-- **"What next"** = the first task that fits the free time before the next busy block. If nothing fits, it says so and names the next event. The answer's wording comes from the model; the choice comes from this code.
+- **"What next"** = the first task that fits the free time before the next busy block. If no dated task fits, it suggests an Anytime item. If nothing fits at all, it says so and names the next event. The answer's wording comes from the model; the choice comes from this code.
 - **Notifications:**
   - **Event:** 10 min before it starts (configurable).
   - **Task nudge:** at the start of a free gap when the task is the top pick, and no later than its latest start. **Done** / **Snooze 30m** / **Not now** buttons. Only one task nudge is active at a time.

@@ -32,7 +32,8 @@ sealed interface ParseResult {
  * - time: 3pm, 3:30pm, 15:00; a range (3-4pm) makes an event
  * - estimate: ~30m, ~1h, ~1.5h, ~1h30m
  *
- * Missing date means today. Missing time means 17:00, or 23:59 if 17:00 has passed.
+ * No `@` means an open-ended task with no due date (shown under Anytime).
+ * A day with no time means 17:00 that day, or 23:59 if that is today and 17:00 has passed.
  * A time with no day that has already passed today means tomorrow.
  */
 object QuickParser {
@@ -85,6 +86,10 @@ object QuickParser {
         val timeText = words.joinToString(" ")
 
         fun at(date: LocalDate, time: LocalTime) = ZonedDateTime.of(date, time, zone)
+
+        if (whenText.isEmpty()) {
+            return ParseResult.Ok(Draft(Kind.TASK, title, area, estimateMin = estimate))
+        }
 
         if (timeText.isEmpty()) {
             val date = day ?: today

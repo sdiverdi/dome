@@ -10,13 +10,15 @@ enum class Section(val label: String) {
     TODAY("Today"),
     TOMORROW("Tomorrow"),
     LATER("Later"),
+    ANYTIME("Anytime"),
 }
 
 data class TimelineSection(val section: Section, val items: List<Item>)
 
 /**
  * Groups open items for display. Tasks past their deadline are overdue and stay
- * until dealt with; events that have ended drop off the timeline.
+ * until dealt with; events that have ended drop off the timeline; tasks with no
+ * due date go under Anytime.
  */
 fun buildTimeline(items: List<Item>, now: ZonedDateTime): List<TimelineSection> {
     val nowInstant = now.toInstant()
@@ -27,7 +29,7 @@ fun buildTimeline(items: List<Item>, now: ZonedDateTime): List<TimelineSection> 
         .mapNotNull { item ->
             val section = when (item.kind) {
                 Kind.TASK -> {
-                    val due = item.dueAt ?: return@mapNotNull item to Section.TODAY
+                    val due = item.dueAt ?: return@mapNotNull item to Section.ANYTIME
                     if (due.isBefore(nowInstant)) Section.OVERDUE else daySection(due, now, today)
                 }
                 Kind.EVENT -> {
@@ -45,6 +47,7 @@ fun buildTimeline(items: List<Item>, now: ZonedDateTime): List<TimelineSection> 
         .groupBy({ it.second }, { it.first })
 
     return Section.entries.mapNotNull { section ->
+        // Anytime items have no anchor, so they are listed oldest first.
         grouped[section]?.sortedWith(compareBy({ it.anchor }, { it.createdAt }))?.let { TimelineSection(section, it) }
     }
 }
