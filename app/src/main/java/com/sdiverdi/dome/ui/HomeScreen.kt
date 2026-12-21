@@ -1,6 +1,14 @@
 package com.sdiverdi.dome.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,8 +90,9 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
     Scaffold(
         topBar = {
             PrimaryTabRow(selectedTabIndex = state.tab.ordinal, modifier = Modifier.statusBarsPadding()) {
-                Tab(selected = state.tab == Tab.TODO, onClick = { viewModel.selectTab(Tab.TODO) }, text = { Text("To do") })
-                Tab(selected = state.tab == Tab.DONE, onClick = { viewModel.selectTab(Tab.DONE) }, text = { Text("Done") })
+                for (tab in Tab.entries) {
+                    Tab(selected = state.tab == tab, onClick = { viewModel.selectTab(tab) }, text = { Text(tab.label) })
+                }
             }
         },
         bottomBar = {
@@ -93,7 +102,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
                 onSubmit = {
                     viewModel.submit(input)
                     input = ""
-                    viewModel.selectTab(Tab.TODO)
+                    if (state.tab == Tab.DONE) viewModel.selectTab(Tab.TODO)
                 },
             )
         },
@@ -101,6 +110,12 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (state.tab) {
+            Tab.NEXT -> NextUpPane(
+                state = state,
+                onDone = viewModel::complete,
+                onSkip = viewModel::skip,
+                modifier = modifier,
+            )
             Tab.TODO -> if (state.sections.isEmpty() && state.unresolved.isEmpty()) {
                 EmptyMessage("Nothing to do. Type something below.", modifier)
             } else {
@@ -278,5 +293,104 @@ private fun CommandInput(text: String, onTextChange: (String) -> Unit, onSubmit:
             singleLine = true,
         )
         TextButton(onClick = onSubmit, enabled = text.isNotBlank()) { Text("Add") }
+    }
+}
+
+@Composable
+private fun NextUpPane(
+    state: HomeUiState,
+    onDone: (Item) -> Unit,
+    onSkip: (Item) -> Unit,
+    modifier: Modifier,
+) {
+    val next = state.nextUp
+    val zone = state.now.zone
+    val today = state.now.toLocalDate()
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        next.current?.let { event ->
+            InfoLine("Now", "${event.title} until ${Format.time(event.endAt ?: event.startAt!!, zone)}")
+        }
+
+        val suggestion = next.suggestion
+        if (suggestion == null) {
+            Text(
+                "Nothing to do right now.",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 24.dp),
+            )
+        } else {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (next.current != null) "After that" else "Next up",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        suggestion.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        next.reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onDone(suggestion) }) { Text("Done") }
+                        OutlinedButton(onClick = { onSkip(suggestion) }) { Text("Not now") }
+                    }
+                }
+            }
+        }
+
+        next.nextEvent?.let { event ->
+            val start = event.startAt!!
+            val mins = java.time.Duration.between(state.now.toInstant(), start).toMinutes().toInt()
+            val whenText = if (mins < 120) "in ${Format.estimate(maxOf(mins, 1))}" else
+                Format.day(start.atZone(zone).toLocalDate(), today) + " " + Format.time(start, zone)
+            InfoLine("Next event", "${event.title} $whenText")
+        }
+
+        if (next.then.isNotEmpty()) {
+            Text(
+                "Then",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            for (item in next.then) {
+                Column {
+                    Text(item.title, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        Format.schedule(item, zone, today, withDay = true),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoLine(label: String, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Text(
+            label,
+            modifier = Modifier.width(96.dp),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(text, style = MaterialTheme.typography.bodyLarge)
     }
 }

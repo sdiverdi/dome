@@ -13,6 +13,8 @@ import com.sdiverdi.dome.data.ItemDao
 import com.sdiverdi.dome.domain.CommandProcessor
 import com.sdiverdi.dome.domain.Outcome
 import com.sdiverdi.dome.domain.DoneGroup
+import com.sdiverdi.dome.domain.NextUp
+import com.sdiverdi.dome.domain.Planner
 import com.sdiverdi.dome.domain.TimelineSection
 import com.sdiverdi.dome.domain.buildDoneList
 import com.sdiverdi.dome.domain.buildTimeline
@@ -28,13 +30,15 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.Duration
 import java.time.ZonedDateTime
 
-enum class Tab { TODO, DONE }
+enum class Tab(val label: String) { NEXT("Next up"), TODO("To do"), DONE("Done") }
 
 data class HomeUiState(
     val now: ZonedDateTime,
-    val tab: Tab = Tab.TODO,
+    val tab: Tab = Tab.NEXT,
+    val nextUp: NextUp = NextUp(),
     val sections: List<TimelineSection> = emptyList(),
     val unresolved: List<Command> = emptyList(),
     val done: List<DoneGroup> = emptyList(),
@@ -50,7 +54,7 @@ class HomeViewModel(
     private val clock: Clock,
 ) : ViewModel() {
 
-    private val tab = MutableStateFlow(Tab.TODO)
+    private val tab = MutableStateFlow(Tab.NEXT)
 
     /** Re-evaluates the timeline every 30 s so items move into Overdue/Now on time. */
     private val ticker: Flow<ZonedDateTime> = flow {
@@ -63,7 +67,7 @@ class HomeViewModel(
     val uiState: StateFlow<HomeUiState> = combine(
         itemDao.observeOpen(), itemDao.observeDone(), commandDao.observeUnresolved(), ticker, tab,
     ) { open, done, unresolved, now, tab ->
-        HomeUiState(now, tab, buildTimeline(open, now), unresolved, buildDoneList(done, now))
+        HomeUiState(now, tab, Planner.nextUp(open, now), buildTimeline(open, now), unresolved, buildDoneList(done, now))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(ZonedDateTime.now(clock)))
 
     init {
@@ -96,6 +100,13 @@ class HomeViewModel(
         _messages.send(UiMessage("Done: ${item.title}") { itemDao.upsert(item) })
     }
 
+    /** Hides a suggestion from Next up for an hour; it stays in To do. */
+    fun skip(item: Item) = viewModelScope.launch {
+        val now = clock.instant()
+        itemDao.upsert(item.copy(snoozedUntil = now.plus(SKIP_DURATION), updatedAt = now))
+        _messages.send(UiMessage("Skipped for an hour: ${item.title}") { itemDao.upsert(item) })
+    }
+
     fun restore(item: Item) = viewModelScope.launch {
         itemDao.upsert(item.copy(doneAt = null, updatedAt = clock.instant()))
         _messages.send(UiMessage("Restored: ${item.title}") { itemDao.upsert(item) })
@@ -111,6 +122,8 @@ class HomeViewModel(
     fun runUndo(undo: suspend () -> Unit) = viewModelScope.launch { undo() }
 
     companion object {
+        val SKIP_DURATION: Duration = Duration.ofHours(1)
+
         val Factory = viewModelFactory {
             initializer {
                 val c = (this[APPLICATION_KEY] as DoMeApp).container

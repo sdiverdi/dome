@@ -98,6 +98,14 @@ data class Command(               // the inbox of raw input
 - **API key** is entered once in settings and stored encrypted on the device. This is fine because the app is personal and sideloaded.
 - **Phrase test set:** a file of real phrases paired with the expected action. It runs against the interpreter, catches regressions when the prompt changes, and can measure any on-device model later.
 
+## Next up tab
+
+The first tab, and the one shown when the app opens. It shows:
+- **Now:** an event in progress, if any.
+- **Next up:** a card with the planner's pick and the reason for it ("Overdue since Thu 5 PM", "Due today 5 PM. Start by 1 PM to finish in time", "fits in the 30m before Standup"), plus **Done** and **Not now** buttons. **Not now** hides the item from Next up for an hour; it stays in To do.
+- **Next event:** the next event and when it starts.
+- **Then:** the following three picks.
+
 ## Planner and notifications (deterministic code, not the AI model)
 
 - **Busy time** = my events plus Google Calendar events.
@@ -126,7 +134,7 @@ system: AlarmScheduler, NotificationReceiver, BootReceiver, QS TileService, widg
 2. **Input + inbox + timeline** ✅ Timeline (Overdue/Now/Today/Tomorrow/Later), To do / Done tabs, swipe right to complete or restore, long-press to delete, Undo on every change, and a temporary parser `title @ day time ~estimate #work`. Leftover pending commands are processed on launch; anything not understood is listed and can be edited.
 3. **Claude interpreter:** the action schema, validation, the confirmation line with Undo, and the phrase test set (about 50 phrases).
 4. **Calendar:** read the Google calendar and merge it into the timeline and busy time.
-5. **Planner + "what next":** unit tests for ordering and gap fitting.
+5. **Planner + "what next":** ✅ Planner and Next up tab, with unit tests for ordering and gap fitting. Remaining: include calendar events once milestone 4 is done.
 6. **Notifications:** event reminders, task nudges, notification buttons, and rescheduling after reboot and changes.
 7. **Voice + quick capture:** mic, Quick Settings tile, app shortcut, widget, share target.
 8. **Polish:** offline queue behaviour, empty states, icon, release APK.

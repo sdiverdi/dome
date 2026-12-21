@@ -20,6 +20,10 @@ object Format {
         return (if (t.minute == 0) hourOnly else withMinutes).format(t)
     }
 
+    /** [day] for use mid-sentence: "today"/"tomorrow" in lower case. */
+    fun dayInline(date: LocalDate, today: LocalDate): String =
+        day(date, today).let { if (it == "Today" || it == "Tomorrow") it.lowercase() else it }
+
     fun day(date: LocalDate, today: LocalDate): String = when {
         date == today -> "Today"
         date == today.plusDays(1) -> "Tomorrow"
@@ -59,7 +63,10 @@ object Format {
                 dayPrefix(start) + time(start, zone) + (end?.let { " – " + time(it, zone) } ?: "")
             }
             Kind.TASK -> {
-                val due = item.dueAt?.let { "due " + dayPrefix(it) + time(it, zone) }
+                val due = item.dueAt?.let {
+                    val day = if (withDay) dayInline(it.atZone(zone).toLocalDate(), today) + " " else ""
+                    "due " + day + time(it, zone)
+                }
                     ?: age(item.createdAt.atZone(zone).toLocalDate(), today)
                 listOfNotNull(due, item.estimateMin?.let { "~" + estimate(it) }).joinToString(" · ")
             }
