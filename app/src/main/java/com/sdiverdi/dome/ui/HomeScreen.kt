@@ -29,6 +29,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import com.sdiverdi.dome.BuildConfig
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sdiverdi.dome.data.Command
+import com.sdiverdi.dome.data.CommandStatus
 import com.sdiverdi.dome.data.Item
 import com.sdiverdi.dome.domain.Format
 import com.sdiverdi.dome.domain.Section
@@ -80,7 +85,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
                 val result = snackbar.showSnackbar(
                     message = msg.text,
                     actionLabel = if (msg.undo != null) "Undo" else null,
-                    duration = SnackbarDuration.Short,
+                    duration = if (msg.long) SnackbarDuration.Long else SnackbarDuration.Short,
                 )
                 if (result == SnackbarResult.ActionPerformed) msg.undo?.let(viewModel::runUndo)
             }
@@ -98,6 +103,7 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
         bottomBar = {
             CommandInput(
                 text = input,
+                busy = state.busy,
                 onTextChange = { input = it },
                 onSubmit = {
                     viewModel.submit(input)
@@ -170,9 +176,16 @@ private fun LazyListScope.todoList(state: HomeUiState, viewModel: HomeViewModel,
             }
         }
     }
-    if (state.unresolved.isNotEmpty()) {
+    val (waiting, failed) = state.unresolved.partition { it.status == CommandStatus.PENDING }
+    if (waiting.isNotEmpty()) {
+        item(key = "waiting") { HeaderText("Waiting to be processed") }
+        items(waiting, key = { it.id }) { command ->
+            UnresolvedRow(command, onEdit = { onEdit(command) }, onDismiss = { viewModel.dismiss(command) })
+        }
+    }
+    if (failed.isNotEmpty()) {
         item(key = "unresolved") { HeaderText("Not understood") }
-        items(state.unresolved, key = { it.id }) { command ->
+        items(failed, key = { it.id }) { command ->
             UnresolvedRow(command, onEdit = { onEdit(command) }, onDismiss = { viewModel.dismiss(command) })
         }
     }
@@ -271,15 +284,17 @@ private fun UnresolvedRow(command: Command, onEdit: () -> Unit, onDismiss: () ->
 }
 
 @Composable
-private fun CommandInput(text: String, onTextChange: (String) -> Unit, onSubmit: () -> Unit) {
+private fun CommandInput(text: String, busy: Boolean, onTextChange: (String) -> Unit, onSubmit: () -> Unit) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
+    // Sit above the keyboard when it is open, and above the system navigation bar when it is not.
+    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+    // A thin bar while a command is being interpreted; input stays usable meanwhile.
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // Sit above the keyboard when it is open, and above the system navigation bar when it is not.
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -287,12 +302,15 @@ private fun CommandInput(text: String, onTextChange: (String) -> Unit, onSubmit:
             value = text,
             onValueChange = onTextChange,
             modifier = Modifier.weight(1f).focusRequester(focusRequester),
-            placeholder = { Text("dentist @ thu 3-4pm, or just an idea") },
+            placeholder = {
+                Text(if (BuildConfig.ANTHROPIC_API_KEY.isNotBlank()) "Add, change or ask anything" else "dentist @ thu 3-4pm, or just an idea")
+            },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) onSubmit() }),
             singleLine = true,
         )
         TextButton(onClick = onSubmit, enabled = text.isNotBlank()) { Text("Add") }
+    }
     }
 }
 

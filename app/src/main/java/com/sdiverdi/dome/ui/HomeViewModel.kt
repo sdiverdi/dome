@@ -42,10 +42,12 @@ data class HomeUiState(
     val sections: List<TimelineSection> = emptyList(),
     val unresolved: List<Command> = emptyList(),
     val done: List<DoneGroup> = emptyList(),
+    /** A command is being interpreted. */
+    val busy: Boolean = false,
 )
 
-/** A snackbar message, optionally with an Undo action. */
-data class UiMessage(val text: String, val undo: (suspend () -> Unit)? = null)
+/** A snackbar message, optionally with an Undo action; [long] keeps answers on screen longer. */
+data class UiMessage(val text: String, val long: Boolean = false, val undo: (suspend () -> Unit)? = null)
 
 class HomeViewModel(
     private val processor: CommandProcessor,
@@ -55,6 +57,7 @@ class HomeViewModel(
 ) : ViewModel() {
 
     private val tab = MutableStateFlow(Tab.NEXT)
+    private val inFlight = MutableStateFlow(0)
 
     /** Re-evaluates the timeline every 30 s so items move into Overdue/Now on time. */
     private val ticker: Flow<ZonedDateTime> = flow {
@@ -64,11 +67,13 @@ class HomeViewModel(
         }
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val base = combine(
         itemDao.observeOpen(), itemDao.observeDone(), commandDao.observeUnresolved(), ticker, tab,
     ) { open, done, unresolved, now, tab ->
         HomeUiState(now, tab, Planner.nextUp(open, now), buildTimeline(open, now), unresolved, buildDoneList(done, now))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(ZonedDateTime.now(clock)))
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(base, inFlight) { state, n -> state.copy(busy = n > 0) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(ZonedDateTime.now(clock)))
 
     init {
         viewModelScope.launch { processor.processPending() }
@@ -81,11 +86,19 @@ class HomeViewModel(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            when (val outcome = processor.submit(trimmed)) {
-                is Outcome.Added -> _messages.send(
-                    UiMessage(outcome.message) { itemDao.delete(outcome.item.id) },
-                )
-                is Outcome.Failed -> _messages.send(UiMessage(outcome.message))
+            inFlight.value++
+            val outcome = try { processor.submit(trimmed) } finally { inFlight.value-- }
+            when (outcome) {
+                is Outcome.Applied -> {
+                    if (outcome.showNext) tab.value = Tab.NEXT
+                    _messages.send(UiMessage(outcome.message) { processor.undo(outcome.changes) })
+                }
+                is Outcome.Answered -> {
+                    if (outcome.showNext) tab.value = Tab.NEXT
+                    outcome.message?.let { _messages.send(UiMessage(it, long = true)) }
+                }
+                is Outcome.Failed -> _messages.send(UiMessage("Not understood: " + outcome.message, long = true))
+                is Outcome.Queued -> _messages.send(UiMessage(outcome.message))
             }
         }
     }

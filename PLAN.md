@@ -90,12 +90,14 @@ data class Command(               // the inbox of raw input
   - the current date, time and timezone
   - a short list of open items (id, title, time) so edits can refer to existing items
   - today's and tomorrow's calendar events, so questions can be answered
-- **Action schema:** `add_task`, `add_event`, `update_item`, `complete_item`, `delete_item`, `answer`, `clarify(candidates)`.
+- **Action schema** (structured output): a list of actions `add_task`, `add_event`, `update`, `complete`, `delete`, `reopen` (items referenced by their number in the list sent), plus `reply` (an answer, or a clarifying question with `needs_clarification`) and `show_next` ("what should I do next" opens the Next up tab, which the deterministic planner fills). Every change can be undone.
 - **Code checks every result before applying it:**
   - an event must end after it starts
   - an `id` must exist in the list
   - dates must be in a sensible range
-- **API key** is entered once in settings and stored encrypted on the device. This is fine because the app is personal and sideloaded.
+- **API key** is built into the app at build time from `local.properties` (`anthropic.apiKey=...`, never committed; `claude.model=` optionally overrides the model). Anyone with the installed app file could extract it, which is acceptable for a personal sideloaded app; the Console workspace has a monthly spending limit. Moving to a hosted proxy later only changes where `ClaudeInterpreter` sends requests. With no key, the app uses the offline `QuickParser`.
+- **Offline / API errors:** the text stays as "Waiting to be processed" and is retried when the network comes back or the app opens. Invalid or ambiguous replies go to "Not understood" with Edit.
+- **Refusals:** server-side fallback (`fallbacks: "default"`) is on for Opus; a refusal still ends in "Not understood".
 - **Phrase test set:** a file of real phrases paired with the expected action. It runs against the interpreter, catches regressions when the prompt changes, and can measure any on-device model later.
 
 ## Next up tab
