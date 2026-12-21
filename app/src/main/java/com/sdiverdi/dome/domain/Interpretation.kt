@@ -8,13 +8,9 @@ import java.time.ZonedDateTime
 
 enum class Op { ADD_TASK, ADD_EVENT, UPDATE, COMPLETE, DELETE, REOPEN }
 
-/**
- * One change asked for by a command. Times are local wall-clock times in the phone's zone.
- * [ref] is a 1-based index into the item list the interpreter was shown.
- */
+/** One change asked for by a command. Times are local wall-clock times in the phone's zone. */
 data class Action(
     val op: Op,
-    val ref: Int? = null,
     val title: String? = null,
     val due: LocalDateTime? = null,
     /** UPDATE: remove the deadline, making the task an Anytime item. */
@@ -28,21 +24,21 @@ data class Action(
 /** What a line of input means. */
 data class Interpretation(
     val actions: List<Action> = emptyList(),
-    /** An answer to a question, or the question to ask back when [needsClarification]. */
+    /** Why nothing could be done, when [needsClarification]. */
     val reply: String? = null,
     val needsClarification: Boolean = false,
-    /** The user asked what to do next: show the Next up tab. */
-    val showNext: Boolean = false,
 )
 
-/** What the interpreter is shown besides the text: the time and the items it may refer to. */
+/**
+ * What the interpreter is shown besides the text. Without a [target] (the mic, or typing) the
+ * input only adds new items. With one (the item held while speaking) it only changes that item.
+ */
 data class InterpretContext(
     val now: ZonedDateTime,
-    /** Open items first, then recently completed ones; [Action.ref] indexes this list from 1. */
-    val items: List<Item>,
-    /** The item added most recently, which "it" usually refers to. */
-    val lastAdded: Item?,
-)
+    val target: Item? = null,
+) {
+    val adding: Boolean get() = target == null
+}
 
 interface CommandInterpreter {
     /**
@@ -57,7 +53,9 @@ class InterpreterUnavailable(message: String, cause: Throwable? = null) : Except
 /** The offline fallback: the rule-based [QuickParser], which can only add items. */
 class QuickInterpreter : CommandInterpreter {
     override suspend fun interpret(text: String, context: InterpretContext): Interpretation =
-        when (val r = QuickParser.parse(text, context.now)) {
+        // The rule-based parser can't edit; holding an item needs Claude.
+        if (!context.adding) Interpretation(reply = "Changing an item needs Claude", needsClarification = true)
+        else when (val r = QuickParser.parse(text, context.now)) {
             is ParseResult.Error -> Interpretation(reply = r.message, needsClarification = true)
             is ParseResult.Ok -> {
                 val d = r.draft

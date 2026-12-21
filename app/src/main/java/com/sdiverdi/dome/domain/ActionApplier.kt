@@ -16,93 +16,86 @@ sealed interface ApplyResult {
 }
 
 /**
- * Checks an [Interpretation]'s actions and turns them into item changes. Nothing is
- * applied unless every action is valid, so a bad reply never half-changes the list.
+ * Checks an [Interpretation]'s actions and turns them into item changes. Nothing is applied
+ * unless every action is valid, so a bad reply never half-changes the list. Adding mode only
+ * allows new items; editing mode only allows changes to the held item.
  */
 object ActionApplier {
     val DEFAULT_EVENT_LENGTH: Duration = Duration.ofHours(1)
     private const val MAX_ESTIMATE_MIN = 24 * 60
+    private val ADD_OPS = setOf(Op.ADD_TASK, Op.ADD_EVENT)
 
     fun apply(actions: List<Action>, context: InterpretContext, sourceText: String): ApplyResult {
+        if (actions.isEmpty()) return ApplyResult.Rejected("Nothing to do")
         val now = context.now
         val zone = now.zone
         val stamp = now.toInstant()
-        // Later actions see the results of earlier ones (e.g. add, then move it).
-        val current = context.items.map { it.id to it }.toMap().toMutableMap()
-        val changes = linkedMapOf<String, Change>()
+        var target = context.target
+        val changes = mutableListOf<Change>()
         val messages = mutableListOf<String>()
 
-        fun record(before: Item?, after: Item?) {
-            val id = (after ?: before)!!.id
-            val first = changes[id]?.before ?: before
-            changes[id] = Change(first, after)
-            if (after == null) current.remove(id) else current[id] = after
-        }
-
         for (action in actions) {
+            if (context.adding && action.op !in ADD_OPS) return ApplyResult.Rejected("The mic only adds new items. Hold an item to change it.")
+            if (!context.adding && action.op in ADD_OPS) return ApplyResult.Rejected("Holding an item only changes it. Use the mic to add.")
             checkTime(action.due, now)?.let { return ApplyResult.Rejected(it) }
             checkTime(action.start, now)?.let { return ApplyResult.Rejected(it) }
             checkTime(action.end, now)?.let { return ApplyResult.Rejected(it) }
             if (action.estimateMin != null && action.estimateMin !in 1..MAX_ESTIMATE_MIN) {
                 return ApplyResult.Rejected("Estimate out of range: ${action.estimateMin} min")
             }
-            when (action.op) {
-                Op.ADD_TASK, Op.ADD_EVENT -> {
-                    val title = action.title?.trim().orEmpty()
-                    if (title.isEmpty()) return ApplyResult.Rejected("No title for the new item")
-                    val item = if (action.op == Op.ADD_EVENT) {
-                        val start = action.start ?: return ApplyResult.Rejected("No start time for \"$title\"")
-                        val end = action.end ?: start.plus(DEFAULT_EVENT_LENGTH)
-                        if (!end.isAfter(start)) return ApplyResult.Rejected("\"$title\" ends before it starts")
-                        Item(
-                            kind = Kind.EVENT, title = title, area = action.area ?: Area.PERSONAL,
-                            startAt = start.atZone(zone).toInstant(), endAt = end.atZone(zone).toInstant(),
-                            sourceText = sourceText, createdAt = stamp, updatedAt = stamp,
-                        )
-                    } else {
-                        Item(
-                            kind = Kind.TASK, title = title, area = action.area ?: Area.PERSONAL,
-                            dueAt = action.due?.atZone(zone)?.toInstant(), estimateMin = action.estimateMin,
-                            sourceText = sourceText, createdAt = stamp, updatedAt = stamp,
-                        )
-                    }
-                    record(null, item)
-                    messages += "Added: " + describe(item, now)
+            if (action.op in ADD_OPS) {
+                val title = action.title?.trim().orEmpty()
+                if (title.isEmpty()) return ApplyResult.Rejected("No title for the new item")
+                val item = if (action.op == Op.ADD_EVENT) {
+                    val start = action.start ?: return ApplyResult.Rejected("No start time for \"$title\"")
+                    val end = action.end ?: start.plus(DEFAULT_EVENT_LENGTH)
+                    if (!end.isAfter(start)) return ApplyResult.Rejected("\"$title\" ends before it starts")
+                    Item(
+                        kind = Kind.EVENT, title = title, area = action.area ?: Area.PERSONAL,
+                        startAt = start.atZone(zone).toInstant(), endAt = end.atZone(zone).toInstant(),
+                        sourceText = sourceText, createdAt = stamp, updatedAt = stamp,
+                    )
+                } else {
+                    Item(
+                        kind = Kind.TASK, title = title, area = action.area ?: Area.PERSONAL,
+                        dueAt = action.due?.atZone(zone)?.toInstant(), estimateMin = action.estimateMin,
+                        sourceText = sourceText, createdAt = stamp, updatedAt = stamp,
+                    )
                 }
-                Op.UPDATE, Op.COMPLETE, Op.DELETE, Op.REOPEN -> {
-                    val ref = action.ref
-                    val original = ref?.let { context.items.getOrNull(it - 1) }
-                        ?: return ApplyResult.Rejected("No item #$ref to change")
-                    val item = current[original.id]
-                        ?: return ApplyResult.Rejected("\"${original.title}\" was already deleted")
-                    when (action.op) {
-                        Op.COMPLETE -> {
-                            if (item.doneAt != null) return ApplyResult.Rejected("\"${item.title}\" is already done")
-                            record(item, item.copy(doneAt = stamp, updatedAt = stamp))
-                            messages += "Done: ${item.title}"
-                        }
-                        Op.REOPEN -> {
-                            if (item.doneAt == null) return ApplyResult.Rejected("\"${item.title}\" isn't done")
-                            record(item, item.copy(doneAt = null, updatedAt = stamp))
-                            messages += "Restored: ${item.title}"
-                        }
-                        Op.DELETE -> {
-                            record(item, null)
-                            messages += "Deleted: ${item.title}"
-                        }
-                        else -> {
-                            val updated = update(item, action, now)
-                                ?: return ApplyResult.Rejected("Can't make \"${item.title}\" end before it starts")
-                            record(item, updated.copy(updatedAt = stamp))
-                            messages += "Updated: " + describe(updated, now)
-                        }
-                    }
+                changes += Change(null, item)
+                messages += "Added: " + describe(item, now)
+                continue
+            }
+
+            // Editing the held item; later actions see earlier ones' results.
+            val item = target ?: return ApplyResult.Rejected("\"${context.target!!.title}\" was already deleted")
+            val updated: Item? = when (action.op) {
+                Op.COMPLETE -> {
+                    if (item.doneAt != null) return ApplyResult.Rejected("\"${item.title}\" is already done")
+                    messages += "Done: ${item.title}"
+                    item.copy(doneAt = stamp, updatedAt = stamp)
+                }
+                Op.REOPEN -> {
+                    if (item.doneAt == null) return ApplyResult.Rejected("\"${item.title}\" isn't done")
+                    messages += "Restored: ${item.title}"
+                    item.copy(doneAt = null, updatedAt = stamp)
+                }
+                Op.DELETE -> {
+                    messages += "Deleted: ${item.title}"
+                    null
+                }
+                else -> {
+                    val u = update(item, action, now)
+                        ?: return ApplyResult.Rejected("Can't make \"${item.title}\" end before it starts")
+                    messages += "Updated: " + describe(u, now)
+                    u.copy(updatedAt = stamp)
                 }
             }
+            target = updated
         }
-        if (changes.isEmpty()) return ApplyResult.Rejected("Nothing to change")
+        if (!context.adding) changes += Change(context.target, target)
         val message = if (messages.size == 1) messages[0] else "${messages.size} changes. " + messages.joinToString("; ")
-        return ApplyResult.Ok(changes.values.toList(), message)
+        return ApplyResult.Ok(changes, message)
     }
 
     /** Applies an UPDATE; a start time turns a task into an event, a deadline turns an event into a task. */

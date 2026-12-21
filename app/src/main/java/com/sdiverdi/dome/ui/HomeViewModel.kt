@@ -82,21 +82,15 @@ class HomeViewModel(
     private val _messages = Channel<UiMessage>(Channel.BUFFERED)
     val messages: Flow<UiMessage> = _messages.receiveAsFlow()
 
-    fun submit(text: String) {
+    /** @param target the item the user was holding while speaking, if any. */
+    fun submit(text: String, target: Item? = null) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             inFlight.value++
-            val outcome = try { processor.submit(trimmed) } finally { inFlight.value-- }
+            val outcome = try { processor.submit(trimmed, target?.id) } finally { inFlight.value-- }
             when (outcome) {
-                is Outcome.Applied -> {
-                    if (outcome.showNext) tab.value = Tab.NEXT
-                    _messages.send(UiMessage(outcome.message) { processor.undo(outcome.changes) })
-                }
-                is Outcome.Answered -> {
-                    if (outcome.showNext) tab.value = Tab.NEXT
-                    outcome.message?.let { _messages.send(UiMessage(it, long = true)) }
-                }
+                is Outcome.Applied -> _messages.send(UiMessage(outcome.message) { processor.undo(outcome.changes) })
                 is Outcome.Failed -> _messages.send(UiMessage("Not understood: " + outcome.message, long = true))
                 is Outcome.Queued -> _messages.send(UiMessage(outcome.message))
             }
@@ -129,6 +123,8 @@ class HomeViewModel(
         itemDao.delete(item.id)
         _messages.send(UiMessage("Deleted: ${item.title}") { itemDao.upsert(item) })
     }
+
+    fun say(text: String) = viewModelScope.launch { _messages.send(UiMessage(text)) }
 
     fun dismiss(command: Command) = viewModelScope.launch { commandDao.delete(command.id) }
 

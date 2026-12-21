@@ -44,6 +44,8 @@ data class Command(
     val text: String,
     val createdAt: Instant,
     val status: CommandStatus = CommandStatus.PENDING,
+    /** The item the user was holding while speaking, if any; the command is about it. */
+    val targetItemId: String? = null,
     /** The interpreter's action as JSON, or an error message. */
     val resultJson: String? = null,
 )

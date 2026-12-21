@@ -2,7 +2,7 @@
 
 App name **DoMe**, package `com.sdiverdi.dome`.
 
-A personal Android app on a Moto G 2025 that keeps work and personal todos in one place. **One text input is the whole interface:** you type or say what you want, and the app works out whether to add, edit, complete or answer a question. It tells you what to do next and notifies you when it's time.
+A personal Android app on a Moto G 2025 that keeps work and personal todos in one place. **Voice is the whole interface:** hold the mic and say a new item, or hold an item and say what to change about it. It tells you what to do next and notifies you when it's time.
 
 ## Decisions
 
@@ -21,12 +21,11 @@ A personal Android app on a Moto G 2025 that keeps work and personal todos in on
 ## Interaction model
 
 ### The input
-- The app opens straight to the input with the keyboard up, plus a mic button that uses Android speech recognition.
-- Every line I enter is a **command**, and the interpreter decides what kind:
-  - **Add:** "dentist thu 3–4pm", "send Q3 numbers to Dana by Fri noon, ~1h"
-  - **Edit:** "push the dentist to 4", "Q3 numbers is more like 2 hours"
-  - **Complete or delete:** "done with Q3 numbers", "cancel the dentist"
-  - **Ask:** "what's next?", "what's left today?", "am I free at 2?"
+- **Push to talk** (decided Dec 20, 2026). No keyboard by default; speech uses Android's recognizer (Google's engine on this phone).
+  - **Hold the mic button, speak, release: adds new items, and only that.** "dentist thu 3–4pm", "send Q3 numbers to Dana by Fri noon, ~1h", "buy bread and call grandma at 3". It never changes existing items, even ones that sound similar.
+  - **Hold an item, speak, release: changes that item, and only that.** "tomorrow at 4", "done", "takes an hour", "rename to …", "delete". The item is never named aloud.
+  - A small keyboard icon switches to typing, which also adds.
+  - There are no spoken questions; Next up and the lists answer "what now".
 - **Confirm, don't ask.** The result is shown as one line, such as *"Added: Send Q3 numbers · due Fri 12:00 · ~1h · Work"*, with **Undo**. Mistakes are fixed by typing another command. There are no forms or pickers.
 - **Three levels of timing**, chosen from how I phrase things:
   - **An exact time** ("dentist thu 3–4", "call mom at 3"): a due time or a start and end.
@@ -45,7 +44,7 @@ A personal Android app on a Moto G 2025 that keeps work and personal todos in on
 - Shown above the input bar, which sits at the bottom of the screen just above the keyboard: **Overdue** → **Now** → **Today** → **Tomorrow** → **Later** → **Anytime**.
 - **Anytime** items never become overdue and never trigger reminders. They are listed oldest first with their age ("added 3 weeks ago").
 - Mixes tasks, my events, and Google Calendar events (shown as read-only and visually distinct).
-- **Swipe right** to mark an item done, or long-press to delete it. Nothing else in the timeline is editable directly.
+- **Swipe right** to mark an item done, **swipe left** to delete it, **hold** it to speak a change.
 - A **Done** tab (next to **To do**) lists completed items by the day they were completed. Swiping right there restores an item.
 - Every change shows a confirmation with **Undo**.
 - Work and Personal are not shown anywhere in the app (decided Dec 20, 2026). The `area` column stays in the database but nothing displays it.
@@ -88,9 +87,9 @@ data class Command(               // the inbox of raw input
 - An interface `CommandInterpreter.interpret(text, now, timezone, openItems, calendarEvents) → Action`. A different implementation (for example an on-device model) can replace it later.
 - **The Claude implementation** makes one Messages API call that returns structured JSON. The prompt includes:
   - the current date, time and timezone
-  - a short list of open items (id, title, time) so edits can refer to existing items
-  - today's and tomorrow's calendar events, so questions can be answered
-- **Action schema** (structured output): a list of actions `add_task`, `add_event`, `update`, `complete`, `delete`, `reopen` (items referenced by their number in the list sent), plus `reply` (an answer, or a clarifying question with `needs_clarification`) and `show_next` ("what should I do next" opens the Next up tab, which the deterministic planner fills). Every change can be undone.
+  - resolved date defaults (today, this/next week, weekend, month) and a 3-week calendar, so the model copies dates instead of computing them
+  - in edit mode only, the one item being held. Add mode sees no items at all
+- **Two modes, each with its own prompt and schema:** add mode allows only `add_task` / `add_event`; edit mode allows only `update`, `complete`, `delete`, `reopen` on the held item. `ActionApplier` enforces the same split. `reply` with `needs_clarification` explains a failure. Every change can be undone.
 - **Code checks every result before applying it:**
   - an event must end after it starts
   - an `id` must exist in the list

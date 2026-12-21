@@ -31,14 +31,16 @@ class ActionApplierTest {
         kind = Kind.TASK, title = "Call mom", area = Area.PERSONAL, doneAt = at(20, 9),
         sourceText = "", createdAt = at(1, 9), updatedAt = at(1, 9),
     )
-    private val context = InterpretContext(now, listOf(milk, dentist, called), lastAdded = dentist)
+    private val adding = InterpretContext(now)
+    private fun holding(item: Item) = InterpretContext(now, target = item)
 
-    private fun apply(vararg actions: Action) = ActionApplier.apply(actions.toList(), context, "text")
-    private fun ok(vararg actions: Action) = apply(*actions) as ApplyResult.Ok
-    private fun rejected(vararg actions: Action) = apply(*actions) as ApplyResult.Rejected
+    private fun apply(context: InterpretContext, vararg actions: Action) = ActionApplier.apply(actions.toList(), context, "text")
+    private fun ok(context: InterpretContext, vararg actions: Action) = apply(context, *actions) as ApplyResult.Ok
+    private fun rejected(context: InterpretContext, vararg actions: Action) = apply(context, *actions) as ApplyResult.Rejected
+    private fun after(context: InterpretContext, vararg actions: Action) = ok(context, *actions).changes.single().after!!
 
     @Test fun addTask() {
-        val r = ok(Action(Op.ADD_TASK, title = "Pay rent", due = local(25, 17), estimateMin = 15, area = Area.WORK))
+        val r = ok(adding, Action(Op.ADD_TASK, title = "Pay rent", due = local(25, 17), estimateMin = 15, area = Area.WORK))
         val item = r.changes.single().after!!
         assertNull(r.changes.single().before)
         assertEquals(Kind.TASK, item.kind)
@@ -48,36 +50,42 @@ class ActionApplierTest {
         assertTrue(r.message, r.message.startsWith("Added: Pay rent"))
     }
 
+    @Test fun addSeveral() {
+        val r = ok(adding, Action(Op.ADD_TASK, title = "Bread"), Action(Op.ADD_TASK, title = "Milk"))
+        assertEquals(listOf("Bread", "Milk"), r.changes.map { it.after!!.title })
+        assertTrue(r.message, r.message.startsWith("2 changes"))
+    }
+
     @Test fun undatedTaskStaysUndated() {
-        assertNull(ok(Action(Op.ADD_TASK, title = "Look into bikes")).changes.single().after!!.dueAt)
+        assertNull(after(adding, Action(Op.ADD_TASK, title = "Look into bikes")).dueAt)
     }
 
     @Test fun eventWithoutEndLastsAnHour() {
-        val item = ok(Action(Op.ADD_EVENT, title = "Standup", start = local(21, 9, 30))).changes.single().after!!
-        assertEquals(at(21, 10, 30), item.endAt)
+        assertEquals(at(21, 10, 30), after(adding, Action(Op.ADD_EVENT, title = "Standup", start = local(21, 9, 30))).endAt)
     }
 
-    @Test fun rejectsBadEvents() {
-        rejected(Action(Op.ADD_EVENT, title = "Haircut"))
-        rejected(Action(Op.ADD_EVENT, title = "Haircut", start = local(24, 15), end = local(24, 14)))
-        rejected(Action(Op.ADD_TASK, title = " "))
-        rejected(Action(Op.ADD_TASK, title = "Far", due = LocalDateTime.of(2040, 1, 1, 9, 0)))
-        rejected(Action(Op.ADD_TASK, title = "Long", estimateMin = 0))
+    @Test fun rejectsBadAdds() {
+        rejected(adding, Action(Op.ADD_EVENT, title = "Haircut"))
+        rejected(adding, Action(Op.ADD_EVENT, title = "Haircut", start = local(24, 15), end = local(24, 14)))
+        rejected(adding, Action(Op.ADD_TASK, title = " "))
+        rejected(adding, Action(Op.ADD_TASK, title = "Far", due = LocalDateTime.of(2040, 1, 1, 9, 0)))
+        rejected(adding, Action(Op.ADD_TASK, title = "Long", estimateMin = 0))
+        rejected(adding)
     }
 
-    @Test fun rejectsUnknownItem() {
-        rejected(Action(Op.COMPLETE, ref = 4))
-        rejected(Action(Op.COMPLETE, ref = 0))
-        rejected(Action(Op.DELETE))
+    @Test fun micCannotChangeItems() {
+        rejected(adding, Action(Op.UPDATE, due = local(22, 9)))
+        rejected(adding, Action(Op.COMPLETE))
+        rejected(adding, Action(Op.DELETE))
     }
 
-    @Test fun nothingIsAppliedIfOneActionIsBad() {
-        rejected(Action(Op.ADD_TASK, title = "Fine"), Action(Op.DELETE, ref = 9))
+    @Test fun holdingCannotAdd() {
+        rejected(holding(milk), Action(Op.ADD_TASK, title = "Something else"))
+        rejected(holding(milk), Action(Op.COMPLETE), Action(Op.ADD_TASK, title = "Something else"))
     }
 
     @Test fun movingEventStartKeepsLength() {
-        val r = ok(Action(Op.UPDATE, ref = 2, start = local(24, 16)))
-        val c = r.changes.single()
+        val c = ok(holding(dentist), Action(Op.UPDATE, start = local(24, 16))).changes.single()
         assertEquals(dentist, c.before)
         assertEquals(at(24, 16), c.after!!.startAt)
         assertEquals(at(24, 17), c.after!!.endAt)
@@ -85,29 +93,30 @@ class ActionApplierTest {
     }
 
     @Test fun updateTaskDueAndClearDue() {
-        assertEquals(at(22, 9), ok(Action(Op.UPDATE, ref = 1, due = local(22, 9))).changes.single().after!!.dueAt)
-        assertNull(ok(Action(Op.UPDATE, ref = 1, clearDue = true)).changes.single().after!!.dueAt)
+        assertEquals(at(22, 9), after(holding(milk), Action(Op.UPDATE, due = local(22, 9))).dueAt)
+        assertNull(after(holding(milk), Action(Op.UPDATE, clearDue = true)).dueAt)
     }
 
     @Test fun taskWithStartBecomesEvent() {
-        val item = ok(Action(Op.UPDATE, ref = 1, start = local(21, 12))).changes.single().after!!
+        val item = after(holding(milk), Action(Op.UPDATE, start = local(21, 12)))
         assertEquals(Kind.EVENT, item.kind)
         assertNull(item.dueAt)
         assertEquals(at(21, 13), item.endAt)
     }
 
     @Test fun completeReopenDelete() {
-        assertEquals(now.toInstant(), ok(Action(Op.COMPLETE, ref = 1)).changes.single().after!!.doneAt)
-        assertNull(ok(Action(Op.REOPEN, ref = 3)).changes.single().after!!.doneAt)
-        rejected(Action(Op.REOPEN, ref = 1))
-        rejected(Action(Op.COMPLETE, ref = 3))
-        val del = ok(Action(Op.DELETE, ref = 2)).changes.single()
+        assertEquals(now.toInstant(), after(holding(milk), Action(Op.COMPLETE)).doneAt)
+        assertNull(after(holding(called), Action(Op.REOPEN)).doneAt)
+        rejected(holding(milk), Action(Op.REOPEN))
+        rejected(holding(called), Action(Op.COMPLETE))
+        val del = ok(holding(dentist), Action(Op.DELETE)).changes.single()
         assertEquals(dentist, del.before)
         assertNull(del.after)
+        rejected(holding(dentist), Action(Op.DELETE), Action(Op.COMPLETE))
     }
 
-    @Test fun severalActionsOnOneItemKeepTheOriginalForUndo() {
-        val r = ok(Action(Op.UPDATE, ref = 1, title = "Buy oat milk"), Action(Op.COMPLETE, ref = 1))
+    @Test fun severalChangesToTheHeldItemUndoTogether() {
+        val r = ok(holding(milk), Action(Op.UPDATE, title = "Buy oat milk"), Action(Op.COMPLETE))
         val c = r.changes.single()
         assertEquals(milk, c.before)
         assertEquals("Buy oat milk", c.after!!.title)

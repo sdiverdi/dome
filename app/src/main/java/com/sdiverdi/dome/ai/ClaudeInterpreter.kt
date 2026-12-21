@@ -26,13 +26,15 @@ class ClaudeInterpreter(
     private val onUsage: ((Long, Long) -> Unit)? = null,
 ) : CommandInterpreter {
 
-    private val format = BetaJsonOutputFormat.builder()
+    private fun format(adding: Boolean) = BetaJsonOutputFormat.builder()
         .schema(
             BetaJsonOutputFormat.Schema.builder()
-                .putAllAdditionalProperties(ClaudePrompt.SCHEMA.mapValues { JsonValue.from(it.value) })
+                .putAllAdditionalProperties(ClaudePrompt.schema(adding).mapValues { JsonValue.from(it.value) })
                 .build(),
         )
         .build()
+    private val addFormat = format(adding = true)
+    private val editFormat = format(adding = false)
 
     /** Server-side refusal fallback; the models below accept it, Haiku does not. */
     private val useFallbacks = listOf("claude-opus-", "claude-fable-", "claude-sonnet-5-5").any { model.startsWith(it) }
@@ -41,8 +43,13 @@ class ClaudeInterpreter(
         val params = MessageCreateParams.builder()
             .model(model)
             .maxTokens(MAX_TOKENS)
-            .system(ClaudePrompt.SYSTEM)
-            .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).format(format).build())
+            .system(if (context.adding) ClaudePrompt.ADD_SYSTEM else ClaudePrompt.EDIT_SYSTEM)
+            .outputConfig(
+                BetaOutputConfig.builder()
+                    .effort(BetaOutputConfig.Effort.LOW)
+                    .format(if (context.adding) addFormat else editFormat)
+                    .build(),
+            )
             .addUserMessage(ClaudePrompt.userMessage(text, context))
             .apply {
                 if (useFallbacks) {

@@ -38,17 +38,15 @@ class PhraseEvalTest {
             sourceText = title, createdAt = inst(19, 9), updatedAt = inst(19, 9),
         )
 
-    // Items 1-5 as the interpreter sees them; #4 was added last.
-    private val items = listOf(
-        item(Kind.TASK, "Buy milk", due = 2117),
-        item(Kind.EVENT, "Dentist", start = 2415),
-        item(Kind.TASK, "Send Q3 numbers to Dana", Area.WORK, due = 2512),
-        item(Kind.TASK, "Look into a new bike"),
-        item(Kind.TASK, "Call mom", done = true),
-    )
-    private val context = InterpretContext(now, items, lastAdded = items[3])
+    private val milk = item(Kind.TASK, "Buy milk", due = 2117)
+    private val dentist = item(Kind.EVENT, "Dentist", start = 2415)
+    private val q3 = item(Kind.TASK, "Send Q3 numbers to Dana", Area.WORK, due = 2512)
+    private val bike = item(Kind.TASK, "Look into a new bike")
+    private val calledMom = item(Kind.TASK, "Call mom", done = true)
+    private val gabby = item(Kind.TASK, "Gabby to D&D", due = 2108)
 
-    private class Case(val text: String, val check: (Interpretation) -> String?)
+    /** [holding]: the item held while speaking; null means the mic (add mode). */
+    private class Case(val text: String, val holding: Item? = null, val check: (Interpretation) -> String?)
 
     private fun one(r: Interpretation, op: Op): com.sdiverdi.dome.domain.Action? =
         r.actions.singleOrNull()?.takeIf { it.op == op }
@@ -56,12 +54,28 @@ class PhraseEvalTest {
     private fun expect(cond: Boolean, what: String) = if (cond) null else what
 
     private val cases = listOf(
+        // The mic: everything is a new item.
         Case("d&d camp tomorrow leave at 8:45 a.m.") { r ->
             val a = one(r, Op.ADD_TASK) ?: return@Case "want one add_task"
             expect(a.due == at(12, 21, 8, 45) && a.title!!.contains("camp", true), "due tomorrow 8:45, title about camp")
         },
         Case("d&d camp Tuesday leave at 8:45 a.m.") { r ->
             expect(one(r, Op.ADD_TASK)?.due == at(12, 22, 8, 45), "task due Tue 8:45")
+        },
+        // Once changed an existing "Gabby to D&D" instead of adding a second one.
+        Case("Gabby to D&D 8:45 a.m. Tuesday") { r ->
+            val a = r.actions.singleOrNull() ?: return@Case "want one add"
+            expect((if (a.op == Op.ADD_EVENT) a.start else a.due) == at(12, 22, 8, 45), "new item Tue 8:45")
+        },
+        // A drop-off can fairly be a task due at 8:45 or an event starting then.
+        Case("what Gabby to d&d tomorrow at 8:45 a.m.") { r ->
+            val a = r.actions.singleOrNull() ?: return@Case "want one add"
+            val time = if (a.op == Op.ADD_EVENT) a.start else a.due
+            expect(time == at(12, 21, 8, 45) && !a.title!!.startsWith("what", true), "tomorrow 8:45, no stray 'what'")
+        },
+        Case("dentist again on friday 2 to 3") { r ->
+            val a = one(r, Op.ADD_EVENT) ?: return@Case "want one add_event"
+            expect(a.start == at(12, 25, 14) && a.end == at(12, 25, 15), "new event Fri 14-15")
         },
         Case("haircut thursday 3 to 4pm") { r ->
             val a = one(r, Op.ADD_EVENT) ?: return@Case "want one add_event"
@@ -86,21 +100,6 @@ class PhraseEvalTest {
             if (r.actions.size != 2 || r.actions.any { it.op != Op.ADD_TASK }) return@Case "want two add_task"
             expect(r.actions[0].due == null && r.actions[1].due == at(12, 20, 15), "bread undated, grandma due today 15:00")
         },
-        Case("push the dentist to 4") { r ->
-            val a = one(r, Op.UPDATE) ?: return@Case "want one update"
-            expect(a.ref == 2 && a.start == at(12, 24, 16), "update #2 start Thu 16:00")
-        },
-        Case("done with the milk") { r -> expect(one(r, Op.COMPLETE)?.ref == 1, "complete #1") },
-        Case("actually I didn't call mom yet") { r -> expect(one(r, Op.REOPEN)?.ref == 5, "reopen #5") },
-        Case("delete the bike thing") { r -> expect(one(r, Op.DELETE)?.ref == 4, "delete #4") },
-        Case("move it to tomorrow") { r ->
-            val a = one(r, Op.UPDATE) ?: return@Case "want one update"
-            expect(a.ref == 4 && a.due == at(12, 21, 17), "update #4 due Mon 17:00")
-        },
-        Case("when is my dentist appointment?") { r ->
-            expect(r.actions.isEmpty() && r.reply != null && !r.needsClarification, "an answer, no actions")
-        },
-        Case("what should I do next") { r -> expect(r.actions.isEmpty() && r.showNext, "show_next") },
         Case("pick up dry cleaning at 9") { r ->
             expect(one(r, Op.ADD_TASK)?.due == at(12, 21, 9), "due tomorrow 9:00 (9am passed)")
         },
@@ -111,6 +110,22 @@ class PhraseEvalTest {
         Case("need to email Sarah today") { r ->
             expect(one(r, Op.ADD_TASK)?.due == at(12, 20, 17), "due today 17:00")
         },
+        // Holding an item: everything is a change to it.
+        Case("tomorrow at 4", dentist) { r ->
+            val a = one(r, Op.UPDATE) ?: return@Case "want one update"
+            expect(a.start == at(12, 21, 16), "start Mon 16:00")
+        },
+        Case("push to 4", dentist) { r -> expect(one(r, Op.UPDATE)?.start == at(12, 24, 16), "start Thu 16:00") },
+        Case("tuesday", gabby) { r -> expect(one(r, Op.UPDATE)?.due == at(12, 22, 8, 45) || one(r, Op.UPDATE)?.due == at(12, 22, 17), "due Tue") },
+        Case("done", milk) { r -> expect(one(r, Op.COMPLETE) != null, "complete") },
+        Case("takes about an hour", bike) { r -> expect(one(r, Op.UPDATE)?.estimateMin == 60, "estimate 60") },
+        Case("never mind", q3) { r -> expect(one(r, Op.DELETE) != null, "delete") },
+        Case("not done", calledMom) { r -> expect(one(r, Op.REOPEN) != null, "reopen") },
+        Case("rename to research e-bikes", bike) { r ->
+            expect(one(r, Op.UPDATE)?.title.orEmpty().contains("bike", true), "rename")
+        },
+        Case("make it friday at noon", bike) { r -> expect(one(r, Op.UPDATE)?.due == at(12, 25, 12), "due Fri 12:00") },
+        Case("this is a work thing", milk) { r -> expect(one(r, Op.UPDATE)?.area == Area.WORK, "area work") },
     )
 
     @Test fun phrases() {
@@ -124,10 +139,10 @@ class PhraseEvalTest {
         cases.forEachIndexed { i, case ->
             if (only != null && (i + 1) !in only) return@forEachIndexed
             val start = System.currentTimeMillis()
-            val r = runBlocking { interpreter.interpret(case.text, context) }
+            val r = runBlocking { interpreter.interpret(case.text, InterpretContext(now, target = case.holding)) }
             val ms = System.currentTimeMillis() - start
             val problem = case.check(r)
-            val line = "${i + 1}. ${if (problem == null) "PASS" else "FAIL"} (${ms}ms) ${case.text}\n     -> $r" +
+            val line = "${i + 1}. ${if (problem == null) "PASS" else "FAIL"} (${ms}ms) ${case.text}${case.holding?.let { " [holding ${it.title}]" } ?: ""}\n     -> $r" +
                 (problem?.let { "\n     expected: $it" } ?: "")
             println(line)
             if (problem != null) failures += line

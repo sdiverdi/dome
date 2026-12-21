@@ -19,101 +19,117 @@ import java.util.Locale
 /** The prompt, the output schema and the reply parsing for [ClaudeInterpreter]. Pure, so it is unit-tested. */
 object ClaudePrompt {
 
-    val SYSTEM = """
-You interpret one line typed or dictated into DoMe, a personal todo app, and turn it into actions.
-The user wants capture to be instant: never ask a question when a sensible default exists.
+    /** Rules shared by both modes: how to read times and write titles. */
+    private val TIMING = """
+Timing. Each request comes with a calendar and a list of resolved defaults; copy dates and times from
+them instead of working them out yourself.
+- An exact time ("at 3", "8:45am", "by noon friday") is the due time.
+- A day without a time ("tomorrow", "on thursday") is 17:00 that day; for today use the "today" default.
+- A rough timeframe ("this week", "next week", "this weekend", "this month") is the matching default.
+  Other periods end at 17:00 on their last day ("before Christmas" is Dec 24).
+- A bare hour 1-6 is pm, 7-11 is am, unless the words say otherwise (e.g. "6am run"). A bare time that
+  is already past today (see the defaults) means that time tomorrow.
+- "friday" or "this friday" is the next Friday from today (today counts). "next friday" is the Friday
+  in next week. Look weekdays up in the calendar.
+
+Titles: short, natural, sentence case. Remove the timing words and filler ("I need to", "remind me to",
+"add"), keep names and specifics. Fix obvious dictation errors and stray words ("um", a leading "what").
+Keep the user's language.
+
+All times are local wall-clock times written as YYYY-MM-DDTHH:MM.
+""".trim()
+
+    /** The mic (or typing): every input is new items. */
+    val ADD_SYSTEM = """
+You turn one line dictated or typed into DoMe, a personal todo app, into NEW items to add. Every input
+describes something new. You are not shown existing items and you never change them: if the input
+resembles something the user may already have (a weekly drop-off, a second appointment), it is still a
+new item.
 
 Item kinds:
 - task: something to do, with an optional deadline (due) and an optional estimate of how long it takes.
 - event: something at a fixed time with a start and end (meetings, appointments, classes, flights).
   If only a start is given for an event, leave end null (the app uses one hour).
 
-Timing for a task's due. Each request comes with a calendar and a list of resolved defaults; copy
-dates and times from them instead of working them out yourself.
-- An exact time ("at 3", "8:45am", "by noon friday") is the due time.
-- A day without a time ("tomorrow", "on thursday") is 17:00 that day; for today use the "today" default.
-- A rough timeframe ("this week", "next week", "this weekend", "this month") is the matching default.
-  Other periods end at 17:00 on their last day ("before Christmas" is Dec 24).
+When to set due:
+- Follow the timing rules below.
 - No timing at all ("look into a new bike", "buy bread", "learn to make bread") means due null: an
   open-ended item. Never invent a deadline. Only "today", "asap", "now", "tonight" and similar make it
   due today.
-- A bare hour 1-6 is pm, 7-11 is am, unless the words say otherwise (e.g. "6am run"). A bare time that
-  is already past today (see the defaults) means that time tomorrow.
-- "friday" or "this friday" is the next Friday from today (today counts). "next friday" is the Friday
-  in next week. Look weekdays up in the calendar.
 - "leave at 8:45 for X" or "X, leave at 8:45" is a task "Leave for X" due at 8:45.
-
-Titles: short, natural, sentence case. Remove the timing words and filler ("I need to", "remind me to",
-"add"), keep names and specifics. Fix obvious dictation errors. Keep the user's language.
 
 estimate_min: only when the user gives a duration for a task ("~1h", "takes 30 min", "half an hour").
 area: "work" when the item is clearly about a job (colleagues, clients, standups, reports, a work
 project), otherwise "personal".
 
-Changing existing items: items are listed by number with each request. Use op update, complete, delete
-or reopen with "item" set to that number. "it", "that" and "the last one" mean the most recently added
-item unless something else fits better. For update, set only the fields that change and leave the
-others null; set due to "none" to remove a deadline. Moving an event: set start (the app keeps its
-length) or start and end. "done with X", "finished X", "X done" complete X. "not done"/"undo done" on a
-completed item reopens it. Match items by meaning, not exact words.
-
 One line can hold several items ("buy milk and call mom at 3"): return one action each.
 
-Questions: when the line asks something ("when is the dentist?", "what's on tomorrow?", "how many work
-things this week?") answer it in reply in one or two short sentences, with no actions, using only the
-listed items. When it asks what to do next or what to work on, set show_next to true and leave reply
-null; the app has a planner for that.
+Capture must be instant: always add something when the input names a thing to do or attend. Only when
+the input is unintelligible set needs_clarification to true with a short reason in reply and no actions.
+Otherwise reply is null.
 
-Only when a change refers to an item you can't identify, or two items fit equally, set
-needs_clarification to true and put a short question in reply, with no actions.
-Otherwise reply is null when there are actions: the app writes its own confirmation.
+$TIMING
+""".trim()
 
-All times are local wall-clock times written as YYYY-MM-DDTHH:MM.
+    /** Holding an item: every input is a change to that item. */
+    val EDIT_SYSTEM = """
+The user is holding one item of DoMe, a personal todo app, on screen and speaking a change to it. The
+item is shown with each request. Every input is about that item, even though it never names it. Return
+actions on it only; never add new items.
+
+- "done", "finished", "did it" complete it. "not done", "undo done" reopen it (only if it is done).
+- "delete", "remove", "never mind", "cancel" delete it.
+- A new time moves it: for a task set due ("tomorrow", "friday at noon", "push to 4"); for an event set
+  start, and end only when given (the app keeps the length otherwise). A start and end make it an event;
+  a deadline makes it a task. due "none" removes a task's deadline.
+- "takes an hour", "about 20 minutes" set estimate_min.
+- "rename to X", "call it X", "change it to X" set title. "this is work"/"personal" set area.
+- In an update set only the fields that change and leave the others null.
+
+If the input doesn't describe a change to the item, set needs_clarification to true with a short reason
+in reply and no actions. Otherwise reply is null.
+
+$TIMING
 """.trim()
 
     /** JSON schema for structured output: strict, every field present, unused fields null. */
-    val SCHEMA: Map<String, Any> = run {
+    fun schema(adding: Boolean): Map<String, Any> {
         fun nullable(type: String, description: String? = null) = buildMap<String, Any> {
             put("type", listOf(type, "null"))
             if (description != null) put("description", description)
         }
+        val ops = if (adding) listOf("add_task", "add_event") else listOf("update", "complete", "delete", "reopen")
         val action = mapOf(
             "type" to "object",
             "additionalProperties" to false,
-            "required" to listOf("op", "item", "title", "due", "start", "end", "estimate_min", "area"),
+            "required" to listOf("op", "title", "due", "start", "end", "estimate_min", "area"),
             "properties" to mapOf(
-                "op" to mapOf(
-                    "type" to "string",
-                    "enum" to listOf("add_task", "add_event", "update", "complete", "delete", "reopen"),
-                ),
-                "item" to nullable("integer", "Number of the listed item to change; null when adding"),
+                "op" to mapOf("type" to "string", "enum" to ops),
                 "title" to nullable("string"),
-                "due" to nullable("string", "Task deadline YYYY-MM-DDTHH:MM, or \"none\" to remove it"),
+                "due" to nullable("string", "Task deadline YYYY-MM-DDTHH:MM" + if (adding) "" else ", or \"none\" to remove it"),
                 "start" to nullable("string", "Event start YYYY-MM-DDTHH:MM"),
                 "end" to nullable("string", "Event end YYYY-MM-DDTHH:MM"),
                 "estimate_min" to nullable("integer"),
                 "area" to mapOf("anyOf" to listOf(mapOf("type" to "string", "enum" to listOf("work", "personal")), mapOf("type" to "null"))),
             ),
         )
-        mapOf(
+        return mapOf(
             "type" to "object",
             "additionalProperties" to false,
-            "required" to listOf("actions", "reply", "needs_clarification", "show_next"),
+            "required" to listOf("actions", "reply", "needs_clarification"),
             "properties" to mapOf(
                 "actions" to mapOf("type" to "array", "items" to action),
                 "reply" to nullable("string"),
                 "needs_clarification" to mapOf("type" to "boolean"),
-                "show_next" to mapOf("type" to "boolean"),
             ),
         )
     }
 
     private val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
     private val calendarDay = DateTimeFormatter.ofPattern("EEE yyyy-MM-dd", Locale.US)
-    private const val MAX_ITEMS = 200
     private const val CALENDAR_DAYS = 21
 
-    /** The per-request message: the time, a calendar to resolve weekdays, the items, then the text. */
+    /** The per-request message: the time, defaults, a calendar to resolve weekdays, the held item, then the text. */
     fun userMessage(text: String, context: InterpretContext): String {
         val now = context.now
         val zone = now.zone
@@ -129,12 +145,7 @@ All times are local wall-clock times written as YYYY-MM-DDTHH:MM.
                 when (i) { 0 -> append(" (today)"); 1 -> append(" (tomorrow)") }
                 append('\n')
             }
-            append("\nItems:\n")
-            val items = context.items.take(MAX_ITEMS)
-            if (items.isEmpty()) append("(none)\n")
-            items.forEachIndexed { i, item -> append(i + 1).append(". ").append(describe(item, zone)).append('\n') }
-            val last = context.lastAdded?.let { a -> items.indexOfFirst { it.id == a.id } }?.takeIf { it >= 0 }
-            if (last != null) append("Most recently added: ").append(last + 1).append('\n')
+            context.target?.let { append("\nItem being changed: ").append(describe(it, zone)).append('\n') }
             append("\nInput: ").append(text)
         }
     }
@@ -202,7 +213,6 @@ All times are local wall-clock times written as YYYY-MM-DDTHH:MM.
             val due = a.text("due")
             Action(
                 op = op,
-                ref = a.path("item").takeIf { it.isIntegralNumber }?.asInt(),
                 title = a.text("title"),
                 due = if (due == "none") null else parseTime(due),
                 clearDue = due == "none",
@@ -216,7 +226,6 @@ All times are local wall-clock times written as YYYY-MM-DDTHH:MM.
             actions = actions,
             reply = root.text("reply")?.takeIf { it.isNotBlank() },
             needsClarification = root.path("needs_clarification").asBoolean(false),
-            showNext = root.path("show_next").asBoolean(false),
         )
     }
 

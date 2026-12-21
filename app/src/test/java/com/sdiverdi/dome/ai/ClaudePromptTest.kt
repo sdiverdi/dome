@@ -22,9 +22,9 @@ class ClaudePromptTest {
     @Test fun parsesActions() {
         val r = ClaudePrompt.parseReply(
             """{"actions":[
-              {"op":"add_event","item":null,"title":"Haircut","due":null,"start":"2026-12-24T15:00","end":"2026-12-24T16:00","estimate_min":null,"area":"personal"},
-              {"op":"update","item":2,"title":null,"due":"none","start":null,"end":null,"estimate_min":30,"area":null}
-            ],"reply":null,"needs_clarification":false,"show_next":false}""",
+              {"op":"add_event","title":"Haircut","due":null,"start":"2026-12-24T15:00","end":"2026-12-24T16:00","estimate_min":null,"area":"personal"},
+              {"op":"update","title":null,"due":"none","start":null,"end":null,"estimate_min":30,"area":null}
+            ],"reply":null,"needs_clarification":false}""",
         )
         assertEquals(2, r.actions.size)
         val (add, upd) = r.actions
@@ -32,19 +32,17 @@ class ClaudePromptTest {
         assertEquals(LocalDateTime.of(2026, 12, 24, 15, 0), add.start)
         assertEquals(Area.PERSONAL, add.area)
         assertEquals(Op.UPDATE, upd.op)
-        assertEquals(2, upd.ref)
         assertTrue(upd.clearDue)
         assertNull(upd.due)
         assertEquals(30, upd.estimateMin)
         assertNull(r.reply)
     }
 
-    @Test fun parsesAnswerAndShowNext() {
-        val r = ClaudePrompt.parseReply("""{"actions":[],"reply":"Thursday at 3 PM.","needs_clarification":false,"show_next":true}""")
+    @Test fun parsesClarification() {
+        val r = ClaudePrompt.parseReply("""{"actions":[],"reply":"Didn't catch a task","needs_clarification":true}""")
         assertTrue(r.actions.isEmpty())
-        assertEquals("Thursday at 3 PM.", r.reply)
-        assertTrue(r.showNext)
-        assertFalse(r.needsClarification)
+        assertEquals("Didn't catch a task", r.reply)
+        assertTrue(r.needsClarification)
     }
 
     @Test(expected = ClaudePrompt.BadReply::class) fun rejectsBadTime() {
@@ -59,20 +57,31 @@ class ClaudePromptTest {
         ClaudePrompt.parseReply("Sure! Here you go")
     }
 
-    @Test fun userMessageListsCalendarAndItems() {
+    @Test fun addMessageHasCalendarButNoItems() {
+        val msg = ClaudePrompt.userMessage("buy milk", InterpretContext(now))
+        assertTrue(msg, msg.startsWith("Now: Sunday 2026-12-20 10:00 (America/Los_Angeles)"))
+        assertTrue(msg, msg.contains("Sun 2026-12-20 (today)\nMon 2026-12-21 (tomorrow)\n"))
+        assertFalse(msg, msg.contains("Item being changed"))
+        assertTrue(msg, msg.endsWith("Input: buy milk"))
+    }
+
+    @Test fun editMessageShowsOnlyTheHeldItem() {
         val t = now.toInstant()
-        val milk = Item(kind = Kind.TASK, title = "Buy milk", area = Area.PERSONAL, sourceText = "", createdAt = t, updatedAt = t)
         val dentist = Item(
             kind = Kind.EVENT, title = "Dentist", area = Area.WORK, sourceText = "", createdAt = t, updatedAt = t,
             startAt = now.plusDays(4).withHour(15).toInstant(), endAt = now.plusDays(4).withHour(16).toInstant(),
         )
-        val msg = ClaudePrompt.userMessage("push it to 4", InterpretContext(now, listOf(milk, dentist), lastAdded = dentist))
-        assertTrue(msg, msg.startsWith("Now: Sunday 2026-12-20 10:00 (America/Los_Angeles)"))
-        assertTrue(msg, msg.contains("Sun 2026-12-20 (today)\nMon 2026-12-21 (tomorrow)\n"))
-        assertTrue(msg, msg.contains("1. [task] Buy milk | due none | personal\n"))
-        assertTrue(msg, msg.contains("2. [event] Dentist | 2026-12-24T15:00 to 2026-12-24T16:00 | work\n"))
-        assertTrue(msg, msg.contains("Most recently added: 2\n"))
-        assertTrue(msg, msg.endsWith("Input: push it to 4"))
+        val msg = ClaudePrompt.userMessage("push to 4", InterpretContext(now, target = dentist))
+        assertTrue(msg, msg.contains("\nItem being changed: [event] Dentist | 2026-12-24T15:00 to 2026-12-24T16:00 | work\n"))
+        assertTrue(msg, msg.endsWith("Input: push to 4"))
+    }
+
+    @Test fun schemaOpsFollowTheMode() {
+        val mapper = ObjectMapper()
+        val add = mapper.writeValueAsString(ClaudePrompt.schema(adding = true))
+        val edit = mapper.writeValueAsString(ClaudePrompt.schema(adding = false))
+        assertTrue(add.contains("\"add_task\"") && !add.contains("\"update\""))
+        assertTrue(edit.contains("\"update\"") && !edit.contains("\"add_task\""))
     }
 
     @Test fun defaultsOnSundayMorning() {
@@ -92,8 +101,8 @@ class ClaudePromptTest {
         assertEquals("2026-12-27T17:00", d["this weekend"])
     }
 
-    @Test fun schemaIsValidJson() {
-        val json = ObjectMapper().writeValueAsString(ClaudePrompt.SCHEMA)
+    @Test fun schemaIsStrict() {
+        val json = ObjectMapper().writeValueAsString(ClaudePrompt.schema(adding = true))
         assertTrue(json.contains("\"additionalProperties\":false"))
     }
 }

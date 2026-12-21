@@ -7,14 +7,11 @@ import com.sdiverdi.dome.data.ItemDao
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
-import java.time.Duration
 import java.time.ZonedDateTime
 
 sealed interface Outcome {
     /** Items changed; undo reverts [changes]. */
-    data class Applied(val message: String, val changes: List<Change>, val showNext: Boolean = false) : Outcome
-    /** A question was answered, or the user asked what to do next. */
-    data class Answered(val message: String?, val showNext: Boolean) : Outcome
+    data class Applied(val message: String, val changes: List<Change>) : Outcome
     /** Not understood or invalid; the text stays in the list to edit. */
     data class Failed(val message: String) : Outcome
     /** The interpreter couldn't be reached; the text is kept and retried later. */
@@ -34,8 +31,9 @@ class CommandProcessor(
     /** One command at a time, so retries and new input never interpret the same text twice. */
     private val mutex = Mutex()
 
-    suspend fun submit(text: String): Outcome {
-        val command = Command(text = text, createdAt = clock.instant())
+    /** @param targetItemId the item the user was holding while speaking, if any. */
+    suspend fun submit(text: String, targetItemId: String? = null): Outcome {
+        val command = Command(text = text, createdAt = clock.instant(), targetItemId = targetItemId)
         commandDao.insert(command)
         return mutex.withLock { process(command) }
     }
@@ -60,11 +58,13 @@ class CommandProcessor(
 
     private suspend fun process(command: Command): Outcome {
         val now = ZonedDateTime.now(clock)
-        val context = InterpretContext(
-            now = now,
-            items = itemDao.getOpen() + itemDao.getDoneSince(now.toInstant().minus(RECENT_DONE)),
-            lastAdded = itemDao.getLastAdded(),
-        )
+        val target = command.targetItemId?.let { itemDao.get(it) }
+        if (command.targetItemId != null && target == null) {
+            val message = "The item this was about no longer exists"
+            commandDao.update(command.copy(status = CommandStatus.FAILED, resultJson = message))
+            return Outcome.Failed(message)
+        }
+        val context = InterpretContext(now = now, target = target)
         val interpretation = try {
             interpreter.interpret(command.text, context)
         } catch (e: InterpreterUnavailable) {
@@ -72,14 +72,10 @@ class CommandProcessor(
             return Outcome.Queued("Saved. ${e.message}, will retry.")
         }
 
-        if (interpretation.needsClarification || (interpretation.actions.isEmpty() && interpretation.reply == null && !interpretation.showNext)) {
+        if (interpretation.needsClarification || interpretation.actions.isEmpty()) {
             val message = interpretation.reply ?: "Not understood"
             commandDao.update(command.copy(status = CommandStatus.FAILED, resultJson = message))
             return Outcome.Failed(message)
-        }
-        if (interpretation.actions.isEmpty()) {
-            commandDao.update(command.copy(status = CommandStatus.ANSWERED, resultJson = interpretation.reply))
-            return Outcome.Answered(interpretation.reply, interpretation.showNext)
         }
         return when (val result = ActionApplier.apply(interpretation.actions, context, command.text)) {
             is ApplyResult.Rejected -> {
@@ -91,13 +87,8 @@ class CommandProcessor(
                     if (c.after == null) itemDao.delete(c.before!!.id) else itemDao.upsert(c.after)
                 }
                 commandDao.update(command.copy(status = CommandStatus.APPLIED, resultJson = result.message))
-                Outcome.Applied(result.message, result.changes, interpretation.showNext)
+                Outcome.Applied(result.message, result.changes)
             }
         }
-    }
-
-    companion object {
-        /** Completed items the interpreter is shown, so "not done" or "undo that" can find them. */
-        val RECENT_DONE: Duration = Duration.ofDays(2)
     }
 }

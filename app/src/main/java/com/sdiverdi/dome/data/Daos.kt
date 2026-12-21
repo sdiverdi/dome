@@ -6,7 +6,6 @@ import androidx.room.Query
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
-import java.time.Instant
 
 @Dao
 interface ItemDao {
@@ -18,12 +17,6 @@ interface ItemDao {
 
     @Query("SELECT * FROM items WHERE doneAt IS NOT NULL ORDER BY doneAt DESC LIMIT :limit")
     fun observeDone(limit: Int = 200): Flow<List<Item>>
-
-    @Query("SELECT * FROM items WHERE doneAt >= :since ORDER BY doneAt DESC")
-    suspend fun getDoneSince(since: Instant): List<Item>
-
-    @Query("SELECT * FROM items ORDER BY createdAt DESC LIMIT 1")
-    suspend fun getLastAdded(): Item?
 
     @Query("SELECT * FROM items WHERE id = :id")
     suspend fun get(id: String): Item?
