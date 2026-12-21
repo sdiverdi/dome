@@ -47,9 +47,16 @@ class TimelineTest {
         )
     }
 
-    @Test fun filtersByArea() {
-        val items = listOf(task("w", at(20, 12), Area.WORK), task("p", at(20, 12)))
-        assertEquals(listOf("w"), buildTimeline(items, now, Area.WORK).flatMap { s -> s.items.map { it.title } })
+    @Test fun doneGroupedByCompletionDay() {
+        val items = listOf(
+            task("yesterday", at(19, 9)).copy(doneAt = at(19, 9)),
+            task("today early", at(20, 9)).copy(doneAt = at(20, 8)),
+            task("today late", at(20, 9)).copy(doneAt = at(20, 9)),
+        )
+        assertEquals(
+            listOf("Today" to listOf("today late", "today early"), "Yesterday" to listOf("yesterday")),
+            buildDoneList(items, now).map { g -> g.label to g.items.map { it.title } },
+        )
     }
 
     @Test fun doneItemsAreHidden() {

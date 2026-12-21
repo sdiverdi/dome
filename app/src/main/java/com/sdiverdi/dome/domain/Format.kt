@@ -1,6 +1,5 @@
 package com.sdiverdi.dome.domain
 
-import com.sdiverdi.dome.data.Area
 import com.sdiverdi.dome.data.Item
 import com.sdiverdi.dome.data.Kind
 import java.time.Instant
@@ -34,7 +33,9 @@ object Format {
         else -> "${minutes / 60}h${minutes % 60}m"
     }
 
-    fun area(area: Area) = if (area == Area.WORK) "Work" else "Personal"
+    private val pastDayFormat = DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)
+
+    fun pastDay(date: LocalDate): String = pastDayFormat.format(date)
 
     /** The when-part of an item, e.g. "3 PM – 4 PM" or "due 5 PM · ~1h". */
     fun schedule(item: Item, zone: ZoneId, today: LocalDate, withDay: Boolean): String {
@@ -54,7 +55,7 @@ object Format {
 
     /** The one-line confirmation shown after a command, e.g. "Added: Dentist · Thu 3 PM – 4 PM · Personal". */
     fun confirmation(item: Item, zone: ZoneId, today: LocalDate): String =
-        listOf("Added: ${item.title}", schedule(item, zone, today, withDay = true), area(item.area))
+        listOf("Added: ${item.title}", schedule(item, zone, today, withDay = true))
             .filter { it.isNotEmpty() }
             .joinToString(" · ")
 }

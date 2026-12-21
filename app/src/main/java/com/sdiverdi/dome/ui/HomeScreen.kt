@@ -1,31 +1,39 @@
 package com.sdiverdi.dome.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,19 +45,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.launch
-import com.sdiverdi.dome.data.Area
 import com.sdiverdi.dome.data.Command
 import com.sdiverdi.dome.data.Item
 import com.sdiverdi.dome.domain.Format
 import com.sdiverdi.dome.domain.Section
-import java.time.ZonedDateTime
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory)) {
@@ -73,7 +80,12 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
     }
 
     Scaffold(
-        topBar = { AreaFilterBar(state.areaFilter, viewModel::setAreaFilter) },
+        topBar = {
+            PrimaryTabRow(selectedTabIndex = state.tab.ordinal, modifier = Modifier.statusBarsPadding()) {
+                Tab(selected = state.tab == Tab.TODO, onClick = { viewModel.selectTab(Tab.TODO) }, text = { Text("To do") })
+                Tab(selected = state.tab == Tab.DONE, onClick = { viewModel.selectTab(Tab.DONE) }, text = { Text("Done") })
+            }
+        },
         bottomBar = {
             CommandInput(
                 text = input,
@@ -81,75 +93,141 @@ fun HomeScreen(viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Fact
                 onSubmit = {
                     viewModel.submit(input)
                     input = ""
+                    viewModel.selectTab(Tab.TODO)
                 },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        if (state.sections.isEmpty() && state.unresolved.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(
-                    "Nothing to do. Type something below.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        val modifier = Modifier.fillMaxSize().padding(padding)
+        when (state.tab) {
+            Tab.TODO -> if (state.sections.isEmpty() && state.unresolved.isEmpty()) {
+                EmptyMessage("Nothing to do. Type something below.", modifier)
+            } else {
+                LazyColumn(modifier, contentPadding = PaddingValues(vertical = 8.dp)) {
+                    todoList(state, viewModel, onEdit = { command ->
+                        input = command.text
+                        viewModel.dismiss(command)
+                    })
+                }
+            }
+            Tab.DONE -> if (state.done.isEmpty()) {
+                EmptyMessage("Nothing done yet. Swipe an item right to complete it.", modifier)
+            } else {
+                LazyColumn(modifier, contentPadding = PaddingValues(vertical = 8.dp)) {
+                    for (group in state.done) {
+                        item(key = "done-" + group.label) { HeaderText(group.label) }
+                        items(group.items, key = { it.id }) { item ->
+                            SwipeRow(actionLabel = "Restore", onSwipe = { viewModel.restore(item) }) {
+                                ItemContent(
+                                    item = item,
+                                    subtitle = "Done " + Format.time(item.doneAt!!, state.now.zone) +
+                                        " · " + Format.schedule(item, state.now.zone, state.now.toLocalDate(), withDay = true),
+                                    onLongPress = { viewModel.delete(item) },
+                                    dimmed = true,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.todoList(state: HomeUiState, viewModel: HomeViewModel, onEdit: (Command) -> Unit) {
+    for (section in state.sections) {
+        item(key = section.section.name) {
+            HeaderText(
+                section.section.label,
+                if (section.section == Section.OVERDUE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
+        }
+        val withDay = section.section == Section.OVERDUE || section.section == Section.LATER
+        items(section.items, key = { it.id }) { item ->
+            SwipeRow(actionLabel = "Done", onSwipe = { viewModel.complete(item) }) {
+                ItemContent(
+                    item = item,
+                    subtitle = Format.schedule(item, state.now.zone, state.now.toLocalDate(), withDay),
+                    subtitleColor = if (section.section == Section.OVERDUE) MaterialTheme.colorScheme.error else null,
+                    onLongPress = { viewModel.delete(item) },
                 )
             }
-            return@Scaffold
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(vertical = 8.dp),
-        ) {
-            for (section in state.sections) {
-                item(key = section.section.name) { SectionHeader(section.section) }
-                items(section.items, key = { it.id }) { item ->
-                    ItemRow(
-                        item = item,
-                        now = state.now,
-                        overdue = section.section == Section.OVERDUE,
-                        withDay = section.section == Section.OVERDUE || section.section == Section.LATER,
-                        onComplete = { viewModel.complete(item) },
-                        onDelete = { viewModel.delete(item) },
-                    )
-                }
-            }
-            if (state.unresolved.isNotEmpty()) {
-                item(key = "unresolved") { HeaderText("Not understood") }
-                items(state.unresolved, key = { it.id }) { command ->
-                    UnresolvedRow(
-                        command = command,
-                        onEdit = {
-                            input = command.text
-                            viewModel.dismiss(command)
-                        },
-                        onDismiss = { viewModel.dismiss(command) },
-                    )
-                }
-            }
+    }
+    if (state.unresolved.isNotEmpty()) {
+        item(key = "unresolved") { HeaderText("Not understood") }
+        items(state.unresolved, key = { it.id }) { command ->
+            UnresolvedRow(command, onEdit = { onEdit(command) }, onDismiss = { viewModel.dismiss(command) })
         }
     }
 }
 
+/** A row that triggers [onSwipe] when swiped to the right. */
 @Composable
-private fun AreaFilterBar(selected: Area?, onSelect: (Area?) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+private fun SwipeRow(actionLabel: String, onSwipe: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState()
+    LaunchedEffect(state.currentValue) {
+        if (state.currentValue == SwipeToDismissBoxValue.StartToEnd) {
+            onSwipe()
+            // If the row is still on screen afterwards (e.g. Undo), it should not stay swiped.
+            state.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 24.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(actionLabel, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+            }
+        },
     ) {
-        FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("All") })
-        FilterChip(selected = selected == Area.WORK, onClick = { onSelect(Area.WORK) }, label = { Text("Work") })
-        FilterChip(selected = selected == Area.PERSONAL, onClick = { onSelect(Area.PERSONAL) }, label = { Text("Personal") })
+        Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
     }
 }
 
 @Composable
-private fun SectionHeader(section: Section) = HeaderText(
-    section.label,
-    color = if (section == Section.OVERDUE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-)
+private fun ItemContent(
+    item: Item,
+    subtitle: String,
+    onLongPress: () -> Unit,
+    subtitleColor: Color? = null,
+    dimmed: Boolean = false,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = {}, onLongClick = onLongPress)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text(
+            item.title,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = subtitleColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
 @Composable
-private fun HeaderText(text: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary) {
+private fun EmptyMessage(text: String, modifier: Modifier) {
+    Box(modifier.padding(32.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun HeaderText(text: String, color: Color = MaterialTheme.colorScheme.primary) {
     Text(
         text,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
@@ -157,40 +235,6 @@ private fun HeaderText(text: String, color: androidx.compose.ui.graphics.Color =
         fontWeight = FontWeight.Bold,
         color = color,
     )
-}
-
-@Composable
-private fun ItemRow(
-    item: Item,
-    now: ZonedDateTime,
-    overdue: Boolean,
-    withDay: Boolean,
-    onComplete: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onComplete, onLongClick = onDelete)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = false, onCheckedChange = { onComplete() })
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(item.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                Format.schedule(item, now.zone, now.toLocalDate(), withDay),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            Format.area(item.area),
-            modifier = Modifier.padding(horizontal = 12.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (item.area == Area.WORK) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
-        )
-    }
 }
 
 @Composable
@@ -217,7 +261,11 @@ private fun CommandInput(text: String, onTextChange: (String) -> Unit, onSubmit:
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     Row(
-        modifier = Modifier.fillMaxWidth().imePadding().padding(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            // Sit above the keyboard when it is open, and above the system navigation bar when it is not.
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OutlinedTextField(

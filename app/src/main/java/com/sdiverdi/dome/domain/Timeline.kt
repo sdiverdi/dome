@@ -1,6 +1,5 @@
 package com.sdiverdi.dome.domain
 
-import com.sdiverdi.dome.data.Area
 import com.sdiverdi.dome.data.Item
 import com.sdiverdi.dome.data.Kind
 import java.time.ZonedDateTime
@@ -19,12 +18,12 @@ data class TimelineSection(val section: Section, val items: List<Item>)
  * Groups open items for display. Tasks past their deadline are overdue and stay
  * until dealt with; events that have ended drop off the timeline.
  */
-fun buildTimeline(items: List<Item>, now: ZonedDateTime, area: Area? = null): List<TimelineSection> {
+fun buildTimeline(items: List<Item>, now: ZonedDateTime): List<TimelineSection> {
     val nowInstant = now.toInstant()
     val today = now.toLocalDate()
     val grouped = items
         .asSequence()
-        .filter { it.doneAt == null && (area == null || it.area == area) }
+        .filter { it.doneAt == null }
         .mapNotNull { item ->
             val section = when (item.kind) {
                 Kind.TASK -> {
@@ -57,4 +56,23 @@ private fun daySection(instant: java.time.Instant, now: ZonedDateTime, today: ja
         today.plusDays(1) -> Section.TOMORROW
         else -> if (date.isBefore(today)) Section.TODAY else Section.LATER
     }
+}
+
+data class DoneGroup(val label: String, val items: List<Item>)
+
+/** Completed items grouped by the day they were completed, most recent first. */
+fun buildDoneList(items: List<Item>, now: ZonedDateTime): List<DoneGroup> {
+    val today = now.toLocalDate()
+    return items
+        .filter { it.doneAt != null }
+        .sortedByDescending { it.doneAt }
+        .groupBy { it.doneAt!!.atZone(now.zone).toLocalDate() }
+        .map { (date, group) ->
+            val label = when (date) {
+                today -> "Today"
+                today.minusDays(1) -> "Yesterday"
+                else -> Format.pastDay(date)
+            }
+            DoneGroup(label, group)
+        }
 }

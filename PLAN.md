@@ -40,8 +40,10 @@ A personal Android app on a Moto G 2025 that keeps work and personal todos in on
 ### The timeline (seeing everything)
 - Shown above the input bar, which sits at the bottom of the screen just above the keyboard: **Overdue** → **Now/Next** → **Today** → **Tomorrow** → **Later**.
 - Mixes tasks, my events, and Google Calendar events (shown as read-only and visually distinct).
-- Tap an item to mark it done, or long-press to delete. Nothing else in the timeline is editable directly.
-- A filter for All / Work / Personal.
+- **Swipe right** to mark an item done, or long-press to delete it. Nothing else in the timeline is editable directly.
+- A **Done** tab (next to **To do**) lists completed items by the day they were completed. Swiping right there restores an item.
+- Every change shows a confirmation with **Undo**.
+- Work and Personal are not shown anywhere in the app (decided Dec 20, 2026). The `area` column stays in the database but nothing displays it.
 
 ## Data model
 
@@ -116,7 +118,7 @@ system: AlarmScheduler, NotificationReceiver, BootReceiver, QS TileService, widg
 ## Milestones
 
 1. **Scaffold** ✅ Gradle project, Compose, Room (`Item` and `Command` tables), input bar that saves raw commands to the inbox. Remaining: run it on the Moto G.
-2. **Input + inbox + timeline** ✅ Timeline (Overdue/Now/Today/Tomorrow/Later, Work/Personal filter), tap to complete, long-press to delete, Undo on every change, and a temporary parser `title @ day time ~estimate #work`. Leftover pending commands are processed on launch; anything not understood is listed and can be edited.
+2. **Input + inbox + timeline** ✅ Timeline (Overdue/Now/Today/Tomorrow/Later), To do / Done tabs, swipe right to complete or restore, long-press to delete, Undo on every change, and a temporary parser `title @ day time ~estimate #work`. Leftover pending commands are processed on launch; anything not understood is listed and can be edited.
 3. **Claude interpreter:** the action schema, validation, the confirmation line with Undo, and the phrase test set (about 50 phrases).
 4. **Calendar:** read the Google calendar and merge it into the timeline and busy time.
 5. **Planner + "what next":** unit tests for ordering and gap fitting.

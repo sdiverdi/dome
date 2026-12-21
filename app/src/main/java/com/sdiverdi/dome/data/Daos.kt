@@ -15,6 +15,9 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE doneAt IS NULL")
     suspend fun getOpen(): List<Item>
 
+    @Query("SELECT * FROM items WHERE doneAt IS NOT NULL ORDER BY doneAt DESC LIMIT :limit")
+    fun observeDone(limit: Int = 200): Flow<List<Item>>
+
     @Query("SELECT * FROM items WHERE id = :id")
     suspend fun get(id: String): Item?
 
